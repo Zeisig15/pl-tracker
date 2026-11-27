@@ -1,0 +1,355 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Rabby & Phantom P/L</title>
+<style>
+  :root {
+    --bg: #f6f7f9; --panel: #ffffff; --fg: #1b1f27; --muted: #5f6775; --line: #dde1e7;
+    --good: #12805c; --bad: #c2362f; --c0: #3b6fd8; --c1: #9a4fd1; --grid: #e7eaef;
+    color-scheme: light;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #12151b; --panel: #1a1e26; --fg: #e8ebf0; --muted: #9aa3b2; --line: #2c323d;
+      --good: #3ccf91; --bad: #f2716a; --c0: #6f9bf0; --c1: #c08ae8; --grid: #252a33; color-scheme: dark; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--fg); font: 14px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  .wrap { max-width: 1100px; margin: 0 auto; padding: 24px 16px 48px; display: grid; gap: 20px; }
+  h1 { margin: 0; font-size: 28px; font-weight: 600; }
+  h2 { margin: 0; font-size: 16px; font-weight: 600; }
+  .lede { margin: 6px 0 0; color: var(--muted); max-width: 65ch; }
+  .lede b { color: var(--fg); }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 18px; min-width: 0; }
+  .grid3 { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 14px; }
+  .grid2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 14px; }
+  .label { font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
+  .head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+  .big { font-size: 28px; font-weight: 600; font-variant-numeric: tabular-nums; margin: 6px 0 2px; }
+  .pct { font-weight: 600; font-variant-numeric: tabular-nums; }
+  dl { display: grid; grid-template-columns: auto 1fr; gap: 2px 12px; margin: 10px 0 0; font-size: 13px; }
+  dt { color: var(--muted); } dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; }
+  .good { color: var(--good); } .bad { color: var(--bad); }
+  .bar { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 12px; }
+  .legend { display: flex; gap: 14px; font-size: 13px; color: var(--muted); }
+  .legend i { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 6px; }
+  .seg { display: inline-flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+  .seg button { font: inherit; font-size: 13px; padding: 4px 12px; border: 0; background: transparent; color: var(--muted); cursor: pointer; }
+  .seg button[aria-pressed="true"] { background: var(--bg); color: var(--fg); font-weight: 600; }
+  .chart { position: relative; min-height: 280px; }
+  .chart svg { display: block; width: 100%; height: auto; }
+  .chart text { fill: var(--muted); font-size: 12px; }
+  .tip { position: absolute; pointer-events: none; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; font-size: 12px; white-space: nowrap; box-shadow: 0 4px 14px rgba(0,0,0,.15); }
+  .tip span { color: var(--muted); }
+  form { display: grid; gap: 12px; align-content: start; }
+  .hint { margin: 0; font-size: 13px; color: var(--muted); }
+  .fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 10px; }
+  label { display: grid; gap: 4px; min-width: 0; }
+  label span { font-size: 12px; color: var(--muted); }
+  input, select { font: inherit; padding: 6px 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); color: var(--fg); min-width: 0; width: 100%; }
+  .wide { grid-column: 1 / -1; }
+  .actions { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+  .btn { font: inherit; font-weight: 600; padding: 6px 16px; border-radius: 8px; border: 1px solid var(--fg); background: var(--fg); color: var(--bg); cursor: pointer; }
+  .btn2 { font: inherit; padding: 6px 14px; border-radius: 8px; border: 1px solid var(--line); background: var(--panel); color: var(--fg); cursor: pointer; }
+  .msg { margin: 0; font-size: 13px; }
+  .scroll { overflow-x: auto; margin-top: 10px; }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; font-variant-numeric: tabular-nums; }
+  th, td { padding: 6px 8px; border-bottom: 1px solid var(--line); text-align: left; white-space: nowrap; }
+  th { color: var(--muted); font-weight: 600; }
+  .num { text-align: right; }
+  td.note { white-space: normal; min-width: 140px; color: var(--muted); }
+  .del { font: inherit; font-size: 12px; border: 1px solid var(--line); background: transparent; color: var(--muted); border-radius: 6px; padding: 2px 8px; cursor: pointer; }
+  .del.armed { border-color: var(--bad); color: var(--bad); }
+  .empty { color: var(--muted); margin: 8px 0 0; }
+  button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px solid var(--c0); outline-offset: 1px; }
+  details summary { cursor: pointer; color: var(--muted); }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>Rabby &amp; Phantom P/L</h1>
+    <p class="lede" id="lede"></p>
+  </header>
+
+  <section class="grid3" id="kpis"></section>
+
+  <section class="card">
+    <div class="bar">
+      <h2>Entwicklung</h2>
+      <div class="legend"><span><i style="background:var(--c0)"></i>Rabby</span><span><i style="background:var(--c1)"></i>Phantom</span></div>
+      <div class="seg" role="group" aria-label="Kennzahl">
+        <button type="button" data-mode="pl" aria-pressed="true">P/L</button>
+        <button type="button" data-mode="wert" aria-pressed="false">Portfoliowert</button>
+      </div>
+    </div>
+    <div class="chart" id="chart"></div>
+  </section>
+
+  <section class="grid2">
+    <form class="card" id="form-stand" autocomplete="off">
+      <h2>Stand erfassen</h2>
+      <p class="hint">Gesamtwert der Wallet in USD: Token, LP-Positionen und zugehörige DEX-Konten (Hyperliquid, Lighter, Lighter auf Robinhood Chain).</p>
+      <div class="fields">
+        <label><span>Datum</span><input type="date" id="s-datum" required></label>
+        <label><span>Wallet</span><select id="s-wallet"><option>Rabby</option><option>Phantom</option></select></label>
+        <label><span>Wert (USD)</span><input type="number" id="s-wert" step="0.01" min="0" inputmode="decimal" required></label>
+        <label class="wide"><span>Notiz (optional)</span><input type="text" id="s-notiz" maxlength="200"></label>
+      </div>
+      <div class="actions"><button class="btn" type="submit">Stand speichern</button><p class="msg" id="s-msg"></p></div>
+    </form>
+    <form class="card" id="form-flow" autocomplete="off">
+      <h2>Ein- oder Auszahlung erfassen</h2>
+      <p class="hint">Kapital, das du von außen in die Wallet gebracht oder herausgenommen hast. Verschiebungen zwischen Wallet und DEX-Konto zählen nicht.</p>
+      <div class="fields">
+        <label><span>Datum</span><input type="date" id="f-datum" required></label>
+        <label><span>Wallet</span><select id="f-wallet"><option>Rabby</option><option>Phantom</option></select></label>
+        <label><span>Art</span><select id="f-art"><option>Einzahlung</option><option>Auszahlung</option></select></label>
+        <label><span>Betrag (USD)</span><input type="number" id="f-betrag" step="0.01" min="0.01" inputmode="decimal" required></label>
+        <label class="wide"><span>Notiz (optional)</span><input type="text" id="f-notiz" maxlength="200"></label>
+      </div>
+      <div class="actions"><button class="btn" type="submit">Buchung speichern</button><p class="msg" id="f-msg"></p></div>
+    </form>
+  </section>
+
+  <section class="card">
+    <h2>Verlauf der Stände</h2>
+    <p class="empty" id="v-empty">Noch keine Stände. Der erste Eintrag oben erscheint hier.</p>
+    <div class="scroll" id="v-wrap"><table><thead><tr><th>Datum</th><th>Wallet</th><th class="num">Wert</th><th class="num">Netto eingezahlt</th><th class="num">P/L</th><th class="num">P/L %</th><th>Notiz</th><th></th></tr></thead><tbody id="v-body"></tbody></table></div>
+  </section>
+
+  <section class="card">
+    <h2>Ein- und Auszahlungen</h2>
+    <p class="empty" id="b-empty">Noch keine Buchungen. Ohne sie zählt der ganze Wert als Gewinn.</p>
+    <div class="scroll" id="b-wrap"><table><thead><tr><th>Datum</th><th>Wallet</th><th>Art</th><th class="num">Betrag</th><th>Notiz</th><th></th></tr></thead><tbody id="b-body"></tbody></table></div>
+  </section>
+
+  <section class="card">
+    <h2>Daten sichern</h2>
+    <p class="hint">Die Einträge liegen nur in diesem Browser auf diesem Gerät. Exportiere regelmäßig eine Sicherung, z. B. nach <code>web3-universe/auswertungen/</code>.</p>
+    <div class="actions" style="margin-top:10px">
+      <button class="btn2" type="button" id="exp-json">Sicherung exportieren (JSON)</button>
+      <button class="btn2" type="button" id="exp-csv">Verlauf als CSV</button>
+      <label class="btn2" style="display:inline-block">Sicherung importieren<input type="file" id="imp" accept=".json,application/json" hidden></label>
+      <p class="msg" id="io-msg"></p>
+    </div>
+  </section>
+
+  <details>
+    <summary>So wird gerechnet</summary>
+    <p><b>P/L</b> = Portfoliowert − netto eingezahltes Kapital (Einzahlungen − Auszahlungen dieser Wallet bis einschließlich zum Datum des Stands).</p>
+    <p><b>P/L %</b> = P/L ÷ netto eingezahltes Kapital. <b>Seit letztem Stand</b> = Änderung des P/L gegenüber dem vorherigen Stand derselben Wallet. Gesamt addiert den jeweils letzten Stand beider Wallets.</p>
+  </details>
+</div>
+
+<script>
+(() => {
+  const KEY = 'web3u-pl-tracker-v1';
+  const WALLETS = ['Rabby', 'Phantom'];
+  const COLORS = ['var(--c0)', 'var(--c1)'];
+  const usd = new Intl.NumberFormat('de-DE', { style: 'currency', currency: 'USD' });
+  const usdS = new Intl.NumberFormat('de-DE', { style: 'currency', currency: 'USD', signDisplay: 'exceptZero' });
+  const pctF = new Intl.NumberFormat('de-DE', { minimumFractionDigits: 1, maximumFractionDigits: 1, signDisplay: 'exceptZero' });
+  const r2 = (x) => Math.round(x * 100) / 100;
+  const day = (s) => { const [y, m, d] = String(s).split('-'); return d ? `${d}.${m}.${y}` : '—'; };
+  const ts = (s) => Date.UTC(+s.slice(0, 4), +s.slice(5, 7) - 1, +s.slice(8, 10));
+  const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+  const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+  const $ = (id) => document.getElementById(id);
+  const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; };
+  const sign = (v) => (v > 0 ? 'good' : v < 0 ? 'bad' : '');
+
+  let state = { staende: [], flows: [] };
+  try { const s = JSON.parse(localStorage.getItem(KEY)); if (s && Array.isArray(s.staende) && Array.isArray(s.flows)) state = s; } catch {}
+  const save = () => { try { localStorage.setItem(KEY, JSON.stringify(state)); return true; } catch { return false; } };
+  let mode = 'pl';
+
+  function verlauf() {
+    const rows = state.staende.map((s) => {
+      const netto = state.flows.filter((f) => f.wallet === s.wallet && f.datum <= s.datum).reduce((a, f) => a + (+f.betrag || 0), 0);
+      const pl = s.wert - netto;
+      return { ...s, netto: r2(netto), pl: r2(pl), pct: netto > 0 ? Math.round((pl / netto) * 1000) / 10 : null };
+    });
+    return rows.sort((a, b) => (a.datum < b.datum ? -1 : a.datum > b.datum ? 1 : a.wallet.localeCompare(b.wallet)));
+  }
+  function aktuell(v) {
+    const out = {}; const tot = { wert: 0, netto: 0, pl: 0, delta: null, datum: null, has: false };
+    for (const w of WALLETS) {
+      const mine = v.filter((r) => r.wallet === w);
+      if (!mine.length) { out[w] = null; continue; }
+      const last = mine.at(-1), prev = mine.at(-2);
+      const delta = prev ? r2(last.pl - prev.pl) : null;
+      out[w] = { ...last, delta };
+      tot.has = true; tot.wert += last.wert; tot.netto += last.netto; tot.pl += last.pl;
+      if (delta !== null) tot.delta = r2((tot.delta || 0) + delta);
+      if (!tot.datum || last.datum > tot.datum) tot.datum = last.datum;
+    }
+    tot.wert = r2(tot.wert); tot.netto = r2(tot.netto); tot.pl = r2(tot.pl);
+    tot.pct = tot.netto > 0 ? Math.round((tot.pl / tot.netto) * 1000) / 10 : null;
+    out.Gesamt = tot.has ? tot : null;
+    return out;
+  }
+
+  function renderKpis(a) {
+    const box = $('kpis'); box.replaceChildren();
+    for (const [name, sub] of [['Gesamt', 'beide Wallets'], ['Rabby', 'EVM'], ['Phantom', 'Solana / EVM']]) {
+      const r = a[name];
+      const c = el('article', 'card');
+      const h = el('div', 'head'); h.append(el('span', 'label', name), el('span', 'label', sub));
+      const big = el('div', 'big ' + (r ? sign(r.pl) : ''), r ? usdS.format(r.pl) : '—');
+      const pct = el('div', 'pct ' + (r ? sign(r.pct) : ''), r && r.pct !== null ? pctF.format(r.pct) + ' %' : '—');
+      const dl = el('dl');
+      const add = (k, v, cls) => { dl.append(el('dt', '', k), el('dd', cls || '', v)); };
+      add('Portfoliowert', r ? usd.format(r.wert) : '—');
+      add('Netto eingezahlt', r ? usd.format(r.netto) : '—');
+      add('Seit letztem Stand', r && r.delta !== null ? usdS.format(r.delta) : '—', r ? sign(r.delta) : '');
+      add('Stand vom', r ? day(r.datum) : '—');
+      c.append(h, big, pct, dl); box.append(c);
+    }
+    const t = a.Gesamt, lede = $('lede');
+    lede.replaceChildren();
+    if (!t) { lede.textContent = 'Noch keine Stände erfasst. Trag unten den aktuellen Portfoliowert jeder Wallet und deine Ein- und Auszahlungen ein.'; return; }
+    const b = (txt, cls) => el('b', cls, txt);
+    lede.append('Insgesamt ', b(usdS.format(t.pl), sign(t.pl)), ' (', b(t.pct !== null ? pctF.format(t.pct) + ' %' : '—'), ') auf ', b(usd.format(t.netto)), ' netto eingezahltes Kapital. Letzter Stand: ', b(day(t.datum)), '.');
+  }
+
+  const NS = 'http://www.w3.org/2000/svg';
+  const sv = (tag, attrs, parent) => { const e = document.createElementNS(NS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); if (parent) parent.append(e); return e; };
+  function niceTicks(lo, hi, n) {
+    if (lo === hi) { lo -= 1; hi += 1; }
+    const raw = (hi - lo) / n, p = Math.pow(10, Math.floor(Math.log10(raw)));
+    const step = [1, 2, 2.5, 5, 10].map((m) => m * p).find((s) => s >= raw);
+    const a = Math.floor(lo / step) * step, b = Math.ceil(hi / step) * step, t = [];
+    for (let x = a; x <= b + step / 2; x += step) t.push(r2(x));
+    return t;
+  }
+  const axisFmt = (d) => { const a = Math.abs(d); const s = a >= 1e6 ? (a / 1e6).toLocaleString('de-DE', { maximumFractionDigits: 1 }) + ' Mio' : a >= 1e3 ? (a / 1e3).toLocaleString('de-DE', { maximumFractionDigits: 1 }) + ' Tsd' : a.toLocaleString('de-DE'); return (d < 0 ? '-' : '') + s + ' $'; };
+
+  function renderChart(v) {
+    const box = $('chart'); box.replaceChildren();
+    if (!v.length) { box.append(el('p', 'empty', 'Sobald du Stände erfasst hast, siehst du hier die Entwicklung beider Wallets.')); return; }
+    const W = Math.max(300, box.clientWidth || 600), H = 280;
+    const ys = v.map((r) => r[mode]); if (mode === 'pl') ys.push(0);
+    const ticks = niceTicks(Math.min(...ys), Math.max(...ys), 5);
+    const y0 = ticks[0], y1 = ticks.at(-1);
+    let x0 = Math.min(...v.map((r) => ts(r.datum))), x1 = Math.max(...v.map((r) => ts(r.datum)));
+    if (x0 === x1) { x0 -= 864e5; x1 += 864e5; }
+    const svg = sv('svg', { viewBox: `0 0 ${W} ${H}`, role: 'img', 'aria-label': mode === 'pl' ? 'P/L über die Zeit' : 'Portfoliowert über die Zeit' }, box);
+    const probe = sv('text', {}, svg); let mw = 0;
+    ticks.forEach((t) => { probe.textContent = axisFmt(t); mw = Math.max(mw, probe.getComputedTextLength()); });
+    probe.remove();
+    const m = { t: 12, r: 24, b: 28, l: Math.ceil(mw) + 12 };
+    const X = (t) => m.l + ((t - x0) / (x1 - x0)) * (W - m.l - m.r);
+    const Y = (val) => H - m.b - ((val - y0) / (y1 - y0)) * (H - m.t - m.b);
+    ticks.forEach((t) => {
+      sv('line', { x1: m.l, x2: W - m.r, y1: Y(t), y2: Y(t), stroke: t === 0 && mode === 'pl' ? 'var(--muted)' : 'var(--grid)', 'stroke-dasharray': t === 0 && mode === 'pl' ? '4 3' : '' }, svg);
+      const tx = sv('text', { x: m.l - 8, y: Y(t) + 4, 'text-anchor': 'end' }, svg); tx.textContent = axisFmt(t);
+    });
+    const n = Math.max(2, Math.min(6, Math.floor((W - m.l - m.r) / 90)));
+    for (let i = 0; i < n; i++) {
+      const t = x0 + ((x1 - x0) * i) / (n - 1), d = new Date(t);
+      const tx = sv('text', { x: X(t), y: H - 8, 'text-anchor': i === 0 ? 'start' : i === n - 1 ? 'end' : 'middle' }, svg);
+      tx.textContent = `${String(d.getUTCDate()).padStart(2, '0')}.${String(d.getUTCMonth() + 1).padStart(2, '0')}.${String(d.getUTCFullYear()).slice(2)}`;
+    }
+    const tip = el('div', 'tip'); tip.hidden = true; box.append(tip);
+    WALLETS.forEach((w, i) => {
+      const pts = v.filter((r) => r.wallet === w); if (!pts.length) return;
+      sv('path', { d: pts.map((r, k) => `${k ? 'L' : 'M'}${X(ts(r.datum))},${Y(r[mode])}`).join(''), fill: 'none', stroke: COLORS[i], 'stroke-width': 2 }, svg);
+      pts.forEach((r, k) => {
+        sv('circle', { cx: X(ts(r.datum)), cy: Y(r[mode]), r: k === pts.length - 1 ? 4.5 : 3, fill: COLORS[i], stroke: 'var(--panel)', 'stroke-width': 1.5 }, svg);
+        const hit = sv('circle', { cx: X(ts(r.datum)), cy: Y(r[mode]), r: 12, fill: 'transparent', style: 'cursor:pointer' }, svg);
+        const show = () => {
+          tip.replaceChildren(el('div', '', `${r.wallet} · ${day(r.datum)}`), el('div', '', `P/L ${usdS.format(r.pl)}${r.pct !== null ? ' (' + pctF.format(r.pct) + ' %)' : ''}`), el('span', '', `Wert ${usd.format(r.wert)} · eingezahlt ${usd.format(r.netto)}`));
+          tip.hidden = false;
+          const s = box.clientWidth / W, px = X(ts(r.datum)) * s, py = Y(r[mode]) * s;
+          tip.style.left = Math.max(0, Math.min(box.clientWidth - tip.offsetWidth, px - tip.offsetWidth / 2)) + 'px';
+          tip.style.top = Math.max(0, py - tip.offsetHeight - 10) + 'px';
+        };
+        hit.addEventListener('pointerenter', show); hit.addEventListener('pointerdown', show);
+        hit.addEventListener('pointerleave', () => { tip.hidden = true; });
+      });
+    });
+  }
+
+  function delBtn(onDelete) {
+    const b = el('button', 'del', 'Löschen'); b.type = 'button';
+    b.addEventListener('click', () => { if (!b.classList.contains('armed')) { b.classList.add('armed'); b.textContent = 'Wirklich löschen?'; return; } onDelete(); });
+    b.addEventListener('blur', () => { b.classList.remove('armed'); b.textContent = 'Löschen'; });
+    return b;
+  }
+  function renderTables(v) {
+    $('v-empty').hidden = v.length > 0; $('v-wrap').hidden = !v.length;
+    $('v-body').replaceChildren(...[...v].reverse().map((r) => {
+      const tr = el('tr'); const act = el('td');
+      act.append(delBtn(() => { state.staende = state.staende.filter((s) => s.id !== r.id); save(); render(); }));
+      tr.append(el('td', '', day(r.datum)), el('td', '', r.wallet), el('td', 'num', usd.format(r.wert)), el('td', 'num', usd.format(r.netto)),
+        el('td', 'num ' + sign(r.pl), usdS.format(r.pl)), el('td', 'num', r.pct === null ? '—' : pctF.format(r.pct) + ' %'), el('td', 'note', r.notiz || ''), act);
+      return tr;
+    }));
+    const f = [...state.flows].sort((a, b) => (a.datum < b.datum ? 1 : -1));
+    $('b-empty').hidden = f.length > 0; $('b-wrap').hidden = !f.length;
+    $('b-body').replaceChildren(...f.map((r) => {
+      const tr = el('tr'); const act = el('td');
+      act.append(delBtn(() => { state.flows = state.flows.filter((x) => x.id !== r.id); save(); render(); }));
+      tr.append(el('td', '', day(r.datum)), el('td', '', r.wallet), el('td', '', r.art), el('td', 'num', usdS.format(r.betrag)), el('td', 'note', r.notiz || ''), act);
+      return tr;
+    }));
+  }
+
+  function render() { const v = verlauf(); renderKpis(aktuell(v)); renderChart(v); renderTables(v); }
+
+  const msg = (id, text, ok) => { const p = $(id); p.textContent = text; p.className = 'msg ' + (ok ? 'good' : 'bad'); };
+  const okDate = (s) => /^\d{4}-\d{2}-\d{2}$/.test(s);
+  $('s-datum').value = today(); $('f-datum').value = today();
+  $('form-stand').addEventListener('submit', (e) => {
+    e.preventDefault();
+    const datum = $('s-datum').value, wert = Number($('s-wert').value);
+    if (!okDate(datum) || $('s-wert').value === '' || !(wert >= 0)) return msg('s-msg', 'Bitte Datum und einen Wert ab 0 eingeben.');
+    state.staende.push({ id: uid(), datum, wallet: $('s-wallet').value, wert: r2(wert), notiz: $('s-notiz').value.trim() });
+    msg('s-msg', save() ? 'Gespeichert.' : 'Nicht gespeichert: Der Browser blockiert den lokalen Speicher.', true);
+    $('s-wert').value = ''; $('s-notiz').value = ''; render();
+  });
+  $('form-flow').addEventListener('submit', (e) => {
+    e.preventDefault();
+    const datum = $('f-datum').value, betrag = Number($('f-betrag').value), art = $('f-art').value;
+    if (!okDate(datum) || !(betrag > 0)) return msg('f-msg', 'Bitte Datum und einen Betrag über 0 eingeben.');
+    state.flows.push({ id: uid(), datum, wallet: $('f-wallet').value, art, betrag: r2(art === 'Auszahlung' ? -betrag : betrag), notiz: $('f-notiz').value.trim() });
+    msg('f-msg', save() ? 'Gespeichert.' : 'Nicht gespeichert: Der Browser blockiert den lokalen Speicher.', true);
+    $('f-betrag').value = ''; $('f-notiz').value = ''; render();
+  });
+
+  document.querySelectorAll('.seg button').forEach((b) => b.addEventListener('click', () => {
+    mode = b.dataset.mode;
+    document.querySelectorAll('.seg button').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
+    renderChart(verlauf());
+  }));
+
+  function download(name, text, type) {
+    const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text], { type })); a.download = name;
+    document.body.append(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 500);
+  }
+  $('exp-json').addEventListener('click', () => download(`pl-sicherung-${today()}.json`, JSON.stringify(state, null, 2), 'application/json'));
+  $('exp-csv').addEventListener('click', () => {
+    const q = (s) => `"${String(s ?? '').replace(/"/g, '""')}"`;
+    const lines = ['datum,wallet,wert_usd,netto_eingezahlt_usd,pl_usd,pl_pct,notiz', ...verlauf().map((r) => [r.datum, r.wallet, r.wert, r.netto, r.pl, r.pct ?? '', q(r.notiz)].join(','))];
+    download(`pl-verlauf-${today()}.csv`, lines.join('\n'), 'text/csv');
+  });
+  $('imp').addEventListener('change', async (e) => {
+    const file = e.target.files[0]; if (!file) return;
+    try {
+      const s = JSON.parse(await file.text());
+      if (!Array.isArray(s.staende) || !Array.isArray(s.flows)) throw new Error();
+      state = { staende: s.staende, flows: s.flows }; save(); render();
+      msg('io-msg', `Importiert: ${s.staende.length} Stände, ${s.flows.length} Buchungen.`, true);
+    } catch { msg('io-msg', 'Die Datei ist keine gültige Sicherung dieses Trackers.'); }
+    e.target.value = '';
+  });
+
+  let rt; window.addEventListener('resize', () => { clearTimeout(rt); rt = setTimeout(() => renderChart(verlauf()), 150); });
+  render();
+})();
+</script>
+</body>
+</html>
