@@ -129,6 +129,22 @@
     </form>
   </section>
 
+  <section class="card">
+    <form id="sp-form" autocomplete="off">
+      <h2>Fortgeführt als Spot</h2>
+      <p class="hint">Für Bots, deren Position nach dem Stopp geschlossen und dieselbe Menge als Spot weitergehalten wurde (z. B. BTC-Perp auf RH Lighter → BTC-Spot auf Hyperliquid). Der Kurseffekt wird dann gegen den <b>ursprünglichen Einstand</b> des Bots gerechnet, also so, als wäre die Position nie geschlossen worden. Dauerhaft bleiben Fees, Funding und die Kosten des Wechsels.</p>
+      <div class="fields">
+        <label style="grid-column: span 2"><span>Bot</span><select id="sp-bot"></select></label>
+        <label style="grid-column: span 2"><span>Spot liegt auf Konto</span><select id="sp-konto"></select></label>
+        <label><span>Asset</span><input type="text" id="sp-asset" maxlength="20" placeholder="z. B. BTC"></label>
+        <label><span>Menge</span><input type="number" id="sp-menge" step="any" min="0"></label>
+        <label><span>Ursprünglicher Einstand je Stück</span><input type="number" id="sp-einstand" step="any" min="0"></label>
+        <label><span>Kosten (Funding + Wechsel, negativ)</span><input type="number" id="sp-kosten" step="0.01"></label>
+      </div>
+      <div class="actions"><button class="btn" type="submit">Speichern</button><button class="btn2" type="button" id="sp-del">Spot-Zuordnung entfernen</button><p class="msg" id="sp-msg"></p></div>
+    </form>
+  </section>
+
   <details>
     <summary>So wird gerechnet</summary>
     <p><b>Zuordnung:</b> Jeder Bot handelt genau einen Markt auf einem Konto. Eine Perp-Position gehört zum aktiven Bot desselben Markts und Kontos. Gibt es keinen aktiven Bot, gehört sie zum zuletzt gestoppten Bot mit Status „gestoppt“. Bots mit Status „abgeschlossen“ bekommen keine Position mehr.</p>
@@ -188,6 +204,27 @@
   }
   const feesAt = (s, bot, d) => { const w = s.botStaende.filter((x) => x.bot === bot && x.datum <= d && x.fees !== null && x.fees !== undefined).sort((a, b) => (a.datum < b.datum ? -1 : 1)).at(-1); return w || null; };
 
+  // Kurs eines Spot-Assets auf einem Konto zum Stichtag (letzter Bestand bis d): Wert ÷ Menge
+  function spotKurs(s, konto, asset, d) {
+    const ds = s.bestaende.filter((b) => b.konto === konto && b.datum <= d).map((b) => b.datum).sort(), last = ds.at(-1);
+    if (!last) return null;
+    const rows = s.bestaende.filter((b) => b.konto === konto && b.datum === last && b.typ === 'Spot' && norm(b.asset) === norm(asset));
+    const m = rows.reduce((a, b) => a + (b.menge || 0), 0), w = rows.reduce((a, b) => a + b.wert, 0);
+    return m > 0 ? w / m : null;
+  }
+  // Bot gestoppt, Bestand als Spot weitergehalten: Kurseffekt gegen den ursprünglichen Einstand, dauerhaft = Fees + Kosten (Funding, Wechsel)
+  function spotRow(s, b, d) {
+    const f = feesAt(s, b.id, d), fees = f ? f.fees : null, sp = b.spot;
+    const kurs = spotKurs(s, sp.konto, sp.asset, d);
+    const dauerhaft = r2((fees || 0) + (sp.kosten || 0));
+    const kurseffekt = kurs === null ? null : r2(sp.menge * (kurs - sp.einstand));
+    const netto = kurseffekt === null ? null : r2(dauerhaft + kurseffekt);
+    const lauf = b.start ? Math.max(1, days(b.start, b.stop || d)) : null;
+    return { b, p: null, fees, feesDatum: f ? f.datum : null, upnl: kurseffekt, funding: sp.kosten || 0, real: null, quelle: 'spot', voll: true, ab: null, netto, lauf, mark: kurs, lage: null,
+      apr: fees !== null && b.pool && lauf ? (fees / b.pool) * (365 / lauf) * 100 : null, nettoPool: netto !== null && b.pool ? (netto / b.pool) * 100 : null,
+      dauerhaft, kurseffekt, abstand: kurs !== null && b.startKurs ? (kurs / b.startKurs - 1) * 100 : null };
+  }
+
   function compute(s, d) {
     const perps = perpsAt(s, d), pos = new Map(), ohne = [];
     for (const p of perps) {
@@ -198,6 +235,7 @@
       if (t && !pos.has(t.id)) pos.set(t.id, p); else ohne.push(p);
     }
     const rows = s.bots.filter((b) => !b.start || b.start <= d).map((b) => {
+      if (b.status === 'spot' && b.spot) return spotRow(s, b, d);
       const p = pos.get(b.id) || null, f = feesAt(s, b.id, d), fees = f ? f.fees : null;
       const upnl = p ? p.upnl || 0 : null;
       // Realisierte Daten vom Exchange (falls für dieses Konto abgerufen)
@@ -248,6 +286,7 @@
     if (kSel) $('f-konto').value = kSel;
     const kName = (id) => { const k = s.konten.find((x) => x.id === id); return k ? `${k.wallet} · ${k.name}` : '?'; };
 
+    fillSpot(s);
     const { rows, ohne } = compute(s, sel);
     const live = rows.filter((r) => r.b.status !== 'abgeschlossen');
     const sumFees = r2(rows.reduce((a, r) => a + (r.fees || 0), 0));
@@ -290,7 +329,7 @@
 
     // Tabelle
     const tb = $('t-body'); tb.replaceChildren();
-    const groups = [['aktiv', 'Aktiv'], ['gestoppt', 'Gestoppt – Position noch offen'], ['abgeschlossen', 'Abgeschlossen']];
+    const groups = [['aktiv', 'Aktiv'], ['gestoppt', 'Gestoppt – Position noch offen'], ['spot', 'Gestoppt – fortgeführt als Spot'], ['abgeschlossen', 'Abgeschlossen']];
     for (const [st, title] of groups) {
       const g = rows.filter((r) => r.b.status === st).sort((a, b) => (a.netto ?? a.fees ?? 0) - (b.netto ?? b.fees ?? 0));
       if (!g.length) continue;
@@ -298,8 +337,8 @@
       for (const r of g) {
         const b = r.b, tr = el('tr');
         const stSel = document.createElement('select'); stSel.setAttribute('aria-label', 'Status');
-        for (const v of ['aktiv', 'gestoppt', 'abgeschlossen']) { const o = el('option', '', v); o.value = v; stSel.append(o); }
-        stSel.value = b.status; stSel.addEventListener('change', () => setBot(b.id, { status: stSel.value, stop: stSel.value === 'aktiv' ? null : b.stop || sel }));
+        for (const [v, t] of [['aktiv', 'aktiv'], ['gestoppt', 'gestoppt'], ['spot', 'als Spot'], ['abgeschlossen', 'abgeschlossen']]) { const o = el('option', '', t); o.value = v; stSel.append(o); }
+        stSel.value = b.status; stSel.addEventListener('change', () => { if (stSel.value === 'spot' && !b.spot) { msg('sp-msg', `Für ${b.markt} unten bei „Fortgeführt als Spot“ Konto, Menge und Einstand eintragen.`, true); $('sp-bot').value = b.id; $('sp-form').scrollIntoView({ behavior: 'smooth' }); stSel.value = b.status; return; } setBot(b.id, { status: stSel.value, stop: stSel.value === 'aktiv' ? null : b.stop || sel }); });
         const stopIn = document.createElement('input'); stopIn.type = 'date'; stopIn.value = b.stop || ''; stopIn.disabled = b.status === 'aktiv'; stopIn.setAttribute('aria-label', 'Stopp-Datum');
         stopIn.addEventListener('change', () => setBot(b.id, { stop: stopIn.value || null }));
         const feeIn = document.createElement('input'); feeIn.type = 'number'; feeIn.step = '0.01'; feeIn.value = r.feesDatum === sel && r.fees !== null ? r.fees : '';
@@ -316,8 +355,8 @@
           ein.addEventListener('change', () => setBot(b.id, { ergebnis: num(ein.value) === null ? null : r2(num(ein.value)) }));
           nettoTd = el('td', 'num'); nettoTd.append(ein);
         } else {
-          nettoTd = el('td', 'num ' + sign(r.netto), r.netto === null ? '—' : usdS.format(r.netto) + (r.quelle === 'exchange' ? (r.voll ? '' : ' *') : ' ≈'));
-          nettoTd.title = r.quelle === 'exchange' ? (r.voll ? 'Realisiert + Funding + uPnL laut Exchange' : `Unvollständig: Handelsdaten liegen erst ab ${day(r.ab)} vor, der Bot lief schon vorher`) : 'Näherung: Net Fees (PerpPilot) + uPnL + Funding – noch keine Handelsdaten vom Exchange';
+          nettoTd = el('td', 'num ' + sign(r.netto), r.netto === null ? '—' : usdS.format(r.netto) + (r.quelle === 'exchange' ? (r.voll ? '' : ' *') : r.quelle === 'spot' ? '' : ' ≈'));
+          nettoTd.title = r.quelle === 'spot' ? `Fortgeführt als Spot: ${b.spot.menge} ${b.spot.asset} gegen Einstand ${px.format(b.spot.einstand)}` : r.quelle === 'exchange' ? (r.voll ? 'Realisiert + Funding + uPnL laut Exchange' : `Unvollständig: Handelsdaten liegen erst ab ${day(r.ab)} vor, der Bot lief schon vorher`) : 'Näherung: Net Fees (PerpPilot) + uPnL + Funding – noch keine Handelsdaten vom Exchange';
         }
         const range = b.min !== null && b.min !== undefined && b.max !== null && b.max !== undefined ? `${px.format(b.min)}–${px.format(b.max)}` : '—';
         const lageTd = el('td', 'num', r.mark === null ? '—' : px.format(r.mark) + ' ');
@@ -357,6 +396,33 @@
     ['f-markt', 'f-pool', 'f-min', 'f-max', 'f-fee', 'f-notiz'].forEach((id) => { $(id).value = ''; });
     render();
   });
+  function fillSpot(s) {
+    const cur = $('sp-bot').value, ck = $('sp-konto').value;
+    $('sp-bot').replaceChildren(...s.bots.filter((b) => b.status !== 'aktiv').map((b) => { const o = el('option', '', `${b.markt} · ${b.konto} · ${day(b.start)}–${day(b.stop)}${b.spot ? ' ✓' : ''}`); o.value = b.id; return o; }));
+    $('sp-konto').replaceChildren(...s.konten.map((k) => { const o = el('option', '', `${k.wallet} · ${k.name}`); o.value = k.id; return o; }));
+    if (cur) $('sp-bot').value = cur; if (ck) $('sp-konto').value = ck;
+    showSpot();
+  }
+  function showSpot() {
+    const s = load(); const b = s && s.bots.find((x) => x.id === $('sp-bot').value); if (!b) return;
+    const sp = b.spot || {};
+    if (sp.konto) $('sp-konto').value = sp.konto;
+    $('sp-asset').value = sp.asset || norm(b.markt); $('sp-menge').value = sp.menge ?? ''; $('sp-einstand').value = sp.einstand ?? ''; $('sp-kosten').value = sp.kosten ?? '';
+  }
+  $('sp-bot').addEventListener('change', showSpot);
+  $('sp-form').addEventListener('submit', (e) => {
+    e.preventDefault();
+    const id = $('sp-bot').value, menge = num($('sp-menge').value), einstand = num($('sp-einstand').value), asset = $('sp-asset').value.trim();
+    if (!id || !asset || !(menge > 0) || !(einstand > 0)) return msg('sp-msg', 'Bitte Bot, Asset, Menge und Einstand angeben.');
+    saveAll((s) => { s.bots = s.bots.map((b) => (b.id === id ? { ...b, status: 'spot', stop: b.stop || sel, spot: { konto: $('sp-konto').value, asset, menge, einstand, kosten: num($('sp-kosten').value) ?? 0 } } : b)); });
+    msg('sp-msg', 'Gespeichert – der Bot steht jetzt unter „fortgeführt als Spot“.', true); render();
+  });
+  $('sp-del').addEventListener('click', () => {
+    const id = $('sp-bot').value; if (!id) return;
+    saveAll((s) => { s.bots = s.bots.map((b) => { if (b.id !== id) return b; const { spot: _x, ...rest } = b; return { ...rest, status: b.status === 'spot' ? 'abgeschlossen' : b.status }; }); });
+    msg('sp-msg', 'Spot-Zuordnung entfernt, Bot ist wieder „abgeschlossen“.', true); render();
+  });
+
   $('datum').addEventListener('change', () => { sel = $('datum').value; render(); });
   window.addEventListener('storage', (e) => { if (e.key === KEY) render(); });
   render();
