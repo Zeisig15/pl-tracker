@@ -241,7 +241,7 @@
       const n = r2(live.reduce((a, r) => a + (r.netto || 0), 0));
       tile('Netto aktive + gestoppte', usdS.format(n), 'Fees + uPnL + Funding', sign(n));
       const leer = aktiv.filter((r) => !r.p);
-      tile('Out of Range', `${out.length} von ${aktiv.length}`, (out.length ? out.map((r) => r.b.markt).join(', ') : 'alle Bots mit Position in Range') + (leer.length ? ` · ohne Position (evtl. über Range): ${leer.map((r) => r.b.markt).join(', ')}` : ''), out.length ? 'warn' : '');
+      tile('Out of Range', `${out.length} von ${aktiv.length}`, (out.length ? out.map((r) => r.b.markt).join(', ') : 'alle Bots mit Position in Range') + (leer.length ? ` · ohne offene Position: ${leer.map((r) => r.b.markt).join(', ')}` : ''), out.length ? 'warn' : '');
     }
 
     // Balken: Netto je Bot (divergierend um 0)
