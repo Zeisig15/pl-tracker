@@ -29,7 +29,7 @@
   .good { color: var(--good); } .bad { color: var(--bad); } .warn { color: var(--warn); }
   .hint { margin: 4px 0 0; font-size: 13px; color: var(--muted); }
   .bars { display: grid; gap: 6px; margin-top: 12px; }
-  .bar-row { display: grid; grid-template-columns: 230px 1fr 1fr 100px; gap: 0; align-items: center; font-variant-numeric: tabular-nums; position: relative; }
+  .bar-row { display: grid; grid-template-columns: 230px 1fr 1fr 100px 170px; gap: 0; align-items: center; font-variant-numeric: tabular-nums; position: relative; }
   .bar-row .name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding-right: 10px; }
   .half { height: 14px; position: relative; }
   .half.neg { border-right: 1px solid var(--muted); }
@@ -89,8 +89,8 @@
   <section class="grid4" id="kpis"></section>
 
   <section class="card">
-    <h2>Ergebnis je Bot</h2>
-    <p class="hint">Netto = realisierter PnL − Handelsgebühren + Funding + uPnL, direkt vom Exchange (Hyperliquid, Lighter, Robinhood Lighter; bei Lighter Funding nur der offenen Position). Ohne Handelsdaten gilt die Näherung Net Fees + uPnL + Funding (markiert mit ≈); * heißt, die Handelsdaten beginnen erst nach dem Bot-Start. Grün ist ein Gewinn, rot ein Verlust. Aufgeführt sind aktive Bots und gestoppte Bots, deren Position noch offen ist. Fahr über einen Balken, um die Bestandteile zu sehen.</p>
+    <h2>Dauerhaft verdient je Bot</h2>
+    <p class="hint">Balken = was der Bot dauerhaft verdient hat: Net Fees + Funding. Hat ein Bot keine offene Position mehr, ist sein ganzes Ergebnis dauerhaft (z. B. ein geschlossener Short). Rechts steht der Kurseffekt: der Teil des Ergebnisses, der am gehaltenen Bestand hängt und sich auflöst, wenn der Kurs zum Startkurs zurückkehrt (wie Impermanent Loss bei V3). Netto = Dauerhaft + Kurseffekt = realisiert − Gebühren + Funding + uPnL laut Exchange (≈ Näherung, * Historie unvollständig).</p>
     <div class="bars" id="bars"></div>
   </section>
 
@@ -98,7 +98,7 @@
     <h2>Alle Bots</h2>
     <p class="hint">uPnL kommt aus den Perp-Positionen der Bestände-Seite (gleiches Konto, gleicher Markt). Realisiert und Funding kommen aus der Handelshistorie, die beim Abruf mitgeladen wird. Die Net Fees aus PerpPilot trägst du je Stichtag ein, sie dienen zur Information. Hat ein Bot keinen Wert zu diesem Tag, gilt der letzte bekannte. Status, Stopp-Datum und Fees lassen sich direkt in der Tabelle ändern.</p>
     <div class="scroll"><table>
-      <thead><tr><th>Markt</th><th>Konto</th><th>Status</th><th>Start</th><th>Stopp</th><th class="num">Pool</th><th>Range</th><th class="num">Kurs</th><th class="num" title="Laut PerpPilot">Net Fees</th><th class="num" title="Realisierter PnL minus Handelsgebühren, laut Exchange">Realisiert</th><th class="num">uPnL</th><th class="num">Funding</th><th class="num">Netto</th><th class="num">Netto/Pool</th><th class="num">Fee-APR</th><th>Notiz</th><th></th></tr></thead>
+      <thead><tr><th>Markt</th><th>Konto</th><th>Status</th><th>Start</th><th>Stopp</th><th class="num">Pool</th><th>Range</th><th class="num">Kurs</th><th class="num" title="Laut PerpPilot">Net Fees</th><th class="num" title="Realisierter PnL minus Handelsgebühren, laut Exchange">Realisiert</th><th class="num">uPnL</th><th class="num">Funding</th><th class="num">Netto</th><th class="num" title="Fees + Funding – bleibt, auch wenn der Kurs zurückkommt">Dauerhaft</th><th class="num" title="Netto minus Dauerhaft – löst sich auf, wenn der Kurs zum Startkurs zurückkehrt">Kurseffekt</th><th class="num" title="Kurs beim Start des Bots (aus PerpPilot, Bot-Detailseite)">Startkurs</th><th class="num">Abstand</th><th class="num">Fee-APR</th><th>Notiz</th><th></th></tr></thead>
       <tbody id="t-body"></tbody>
     </table></div>
   </section>
@@ -134,6 +134,7 @@
     <p><b>Zuordnung:</b> Jeder Bot handelt genau einen Markt auf einem Konto. Eine Perp-Position gehört zum aktiven Bot desselben Markts und Kontos. Gibt es keinen aktiven Bot, gehört sie zum zuletzt gestoppten Bot mit Status „gestoppt“. Bots mit Status „abgeschlossen“ bekommen keine Position mehr.</p>
     <p><b>Status:</b> „gestoppt“ heißt, PerpPilot handelt nicht mehr, die Position ist aber noch offen. „Abgeschlossen“ heißt, die Position ist geschlossen oder in Spot umgewandelt. Für abgeschlossene Bots kannst du ein endgültiges Ergebnis eintragen (Feld „Netto“), sonst zeigt die Tabelle nur die Fees.</p>
     <p><b>Warum nicht einfach Net Fees + uPnL?</b> Hyperliquid verbucht beim Verkauf einer Stufe den Gewinn oder Verlust gegenüber dem <i>durchschnittlichen</i> Einstand. Fällt der Kurs, entstehen so laufend realisierte Verluste, während der uPnL klein bleibt. Nur realisiert + uPnL + Funding − Gebühren ergibt das echte Ergebnis. Die Net Fees aus PerpPilot sind darin bereits enthalten und dienen nur zur Information.</p>
+    <p><b>Dauerhaft vs. Kurseffekt:</b> Der Bot kauft beim Fallen nach (DCA) und verkauft beim Steigen. Kehrt der Kurs zum Startkurs zurück, bleibt – wie bei einem V3-Pool – im Wesentlichen das übrig, was an Fees verdient und an Funding gezahlt wurde. Alles andere ist Kurseffekt auf den gehaltenen Bestand. Er wird erst endgültig, wenn die Position mit Verlust geschlossen wird. Unterhalb der Range kauft der Bot nicht mehr nach. Fällt der Kurs weiter, wächst der Kurseffekt ohne weiteres DCA.</p>
     <p><b>Fee-APR</b> = Net Fees ÷ Pool, hochgerechnet auf ein Jahr über die Laufzeit. <b>Netto/Pool</b> = Netto ÷ Pool.</p>
   </details>
 </div>
@@ -218,9 +219,21 @@
       const lage = mark === null || b.min === null || b.min === undefined || b.max === null || b.max === undefined ? null : mark < b.min ? 'unter' : mark > b.max ? 'über' : 'in';
       return { b, p, fees, feesDatum: f ? f.datum : null, upnl, funding, real, quelle, voll, ab, netto, lauf, mark, lage,
         apr: fees !== null && b.pool && lauf ? (fees / b.pool) * (365 / lauf) * 100 : null,
-        nettoPool: netto !== null && b.pool ? (netto / b.pool) * 100 : null };
+        nettoPool: netto !== null && b.pool ? (netto / b.pool) * 100 : null,
+        // Dauerhaft = Fees + Funding; ohne offene Position ist das ganze Ergebnis dauerhaft. Kurseffekt = Rest (löst sich bei Rückkehr zum Startkurs auf).
+        dauerhaft: netto === null ? null : p ? r2((fees || 0) + (funding || 0)) : netto,
+        kurseffekt: netto === null ? null : p ? r2(netto - (fees || 0) - (funding || 0)) : 0,
+        abstand: mark !== null && b.startKurs ? (mark / b.startKurs - 1) * 100 : null };
     });
     return { rows, ohne };
+  }
+
+  function startTd(b) {
+    const td = el('td', 'num'), inp = document.createElement('input');
+    inp.type = 'number'; inp.step = 'any'; inp.value = b.startKurs ?? ''; inp.placeholder = 'eintragen'; inp.setAttribute('aria-label', `Startkurs ${b.markt}`);
+    inp.title = 'Start price aus der PerpPilot-Bot-Detailseite (Range setup → Start price)';
+    inp.addEventListener('change', () => setBot(b.id, { startKurs: num(inp.value) }));
+    td.append(inp); return td;
   }
 
   function render() {
@@ -251,21 +264,24 @@
       tile('uPnL offener Bot-Positionen', usdS.format(sumU), `${live.filter((r) => r.p).length} Positionen`, sign(sumU));
       tile('Funding (aktive + gestoppte)', usdS.format(sumF), 'im Bot-Zeitraum bzw. seit Positionseröffnung', sign(sumF));
       const n = r2(live.reduce((a, r) => a + (r.netto || 0), 0));
-      tile('Netto aktive + gestoppte', usdS.format(n), 'laut Exchange, sonst Näherung (≈)', sign(n));
+      const dau = r2(live.reduce((a, r) => a + (r.dauerhaft || 0), 0)), ke = r2(live.reduce((a, r) => a + (r.kurseffekt || 0), 0));
+      tile('Dauerhaft verdient', usdS.format(dau), 'Fees + Funding (+ Verluste ohne Position) – aktive + gestoppte Bots', sign(dau));
+      tile('Kurseffekt (temporär)', usdS.format(ke), `löst sich bei Rückkehr zum Startkurs auf · Netto ${usdS.format(n)}`, sign(ke));
       const leer = aktiv.filter((r) => !r.p);
       tile('Out of Range', `${out.length} von ${aktiv.length}`, (out.length ? out.map((r) => r.b.markt).join(', ') : 'alle Bots mit Position in Range') + (leer.length ? ` · ohne offene Position: ${leer.map((r) => r.b.markt).join(', ')}` : ''), out.length ? 'warn' : '');
     }
 
     // Balken: Netto je Bot (divergierend um 0)
-    const br = live.filter((r) => r.netto !== null).sort((a, b) => a.netto - b.netto);
-    const max = Math.max(1, ...br.map((r) => Math.abs(r.netto)));
+    const br = live.filter((r) => r.dauerhaft !== null).sort((a, b) => a.dauerhaft - b.dauerhaft);
+    const max = Math.max(1, ...br.map((r) => Math.abs(r.dauerhaft)));
     $('bars').replaceChildren(...(br.length ? br.map((r) => {
       const row = el('div', 'bar-row'); row.tabIndex = 0;
       const neg = el('div', 'half neg'), pos = el('div', 'half pos'), f = el('div', 'fill');
-      f.style.width = (Math.abs(r.netto) / max) * 100 + '%'; (r.netto < 0 ? neg : pos).append(f);
-      row.append(el('div', 'name', `${r.b.markt} · ${kName(r.b.konto).split(' · ')[1] || ''}`), neg, pos, el('div', 'val ' + sign(r.netto), usdS.format(r.netto)));
+      f.style.width = (Math.abs(r.dauerhaft) / max) * 100 + '%'; (r.dauerhaft < 0 ? neg : pos).append(f);
+      row.append(el('div', 'name', `${r.b.markt} · ${kName(r.b.konto).split(' · ')[1] || ''}`), neg, pos, el('div', 'val ' + sign(r.dauerhaft), usdS.format(r.dauerhaft)),
+        el('div', 'val sub', r.kurseffekt ? `Kurseffekt ${usdS.format(r.kurseffekt)}` : 'kein Kurseffekt'));
       const tip = el('div', 'tip'); tip.hidden = true;
-      for (const [k, v] of [['Net Fees (PerpPilot)', r.fees], ['Realisiert', r.real], ['uPnL', r.upnl], ['Funding', r.funding]]) { const d = el('div'); d.append(el('span', '', k), el('b', '', v === null ? '—' : usdS.format(v))); tip.append(d); }
+      for (const [k, v] of [['Net Fees (PerpPilot)', r.fees], ['Funding', r.funding], ['= Dauerhaft', r.dauerhaft], ['Kurseffekt (temporär)', r.kurseffekt], ['= Netto', r.netto]]) { const d = el('div'); d.append(el('span', '', k), el('b', '', v === null ? '—' : usdS.format(v))); tip.append(d); }
       row.append(tip);
       const show = () => { tip.hidden = false; }, hide = () => { tip.hidden = true; };
       row.addEventListener('pointerenter', show); row.addEventListener('pointerleave', hide); row.addEventListener('focus', show); row.addEventListener('blur', hide);
@@ -278,7 +294,7 @@
     for (const [st, title] of groups) {
       const g = rows.filter((r) => r.b.status === st).sort((a, b) => (a.netto ?? a.fees ?? 0) - (b.netto ?? b.fees ?? 0));
       if (!g.length) continue;
-      const gr = el('tr', 'grp'); const gt = el('td', '', `${title} (${g.length})`); gt.colSpan = 17; gr.append(gt); tb.append(gr);
+      const gr = el('tr', 'grp'); const gt = el('td', '', `${title} (${g.length})`); gt.colSpan = 20; gr.append(gt); tb.append(gr);
       for (const r of g) {
         const b = r.b, tr = el('tr');
         const stSel = document.createElement('select'); stSel.setAttribute('aria-label', 'Status');
@@ -312,7 +328,10 @@
         tr.append(el('td', '', b.markt), el('td', '', kName(b.konto)), tdSel, el('td', '', day(b.start)), tdStop,
           el('td', 'num', b.pool ? usd0.format(b.pool) : '—'), el('td', '', range), lageTd, tdFee,
           el('td', 'num ' + sign(r.real), r.real === null ? '—' : usdS.format(r.real)), el('td', 'num ' + sign(r.upnl), r.upnl === null ? '—' : usdS.format(r.upnl)), el('td', 'num ' + sign(r.funding), r.funding === null ? '—' : usdS.format(r.funding)),
-          nettoTd, el('td', 'num ' + sign(r.nettoPool), r.nettoPool === null ? '—' : pctS.format(r.nettoPool) + ' %'),
+          nettoTd, el('td', 'num ' + sign(r.dauerhaft), r.dauerhaft === null ? '—' : usdS.format(r.dauerhaft)),
+          (() => { const td = el('td', 'num ' + sign(r.kurseffekt), r.kurseffekt === null ? '—' : usdS.format(r.kurseffekt) + (r.quelle === 'exchange' && !r.voll && r.p ? ' *' : ''));
+            if (r.quelle === 'exchange' && !r.voll && r.p) td.title = `Grob: Fees zählen für die ganze Laufzeit, realisierte Ergebnisse erst ab ${day(r.ab)}`; return td; })(), startTd(b),
+          el('td', 'num ' + sign(r.abstand), r.abstand === null ? '—' : pctS.format(r.abstand) + ' %'),
           el('td', 'num', r.apr === null ? '—' : pct.format(r.apr) + ' %'), el('td', 'note', b.notiz || ''), act);
         tb.append(tr);
       }
