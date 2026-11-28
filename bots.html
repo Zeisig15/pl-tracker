@@ -1,0 +1,332 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bots – DeFi P/L-Tracker</title>
+<style>
+  :root {
+    --bg: #f6f7f9; --panel: #ffffff; --fg: #1b1f27; --muted: #5f6775; --line: #dde1e7;
+    --good: #12805c; --bad: #c2362f; --c0: #3b6fd8; --track: #eceff3; --warn: #9a6400;
+    color-scheme: light;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #12151b; --panel: #1a1e26; --fg: #e8ebf0; --muted: #9aa3b2; --line: #2c323d;
+      --good: #3ccf91; --bad: #f2716a; --c0: #6f9bf0; --track: #242a34; --warn: #e0b050; color-scheme: dark; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--fg); font: 14px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  .wrap { max-width: 1250px; margin: 0 auto; padding: 24px 16px 48px; display: grid; gap: 20px; }
+  h1 { margin: 0; font-size: 28px; font-weight: 600; }
+  h2 { margin: 0; font-size: 16px; font-weight: 600; }
+  .top { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px; }
+  .lede { margin: 6px 0 0; color: var(--muted); max-width: 80ch; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 18px; min-width: 0; }
+  .grid4 { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 14px; }
+  .label { font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
+  .big { font-size: 26px; font-weight: 600; font-variant-numeric: tabular-nums; margin: 6px 0 2px; }
+  .sub { font-size: 13px; color: var(--muted); }
+  .good { color: var(--good); } .bad { color: var(--bad); } .warn { color: var(--warn); }
+  .hint { margin: 4px 0 0; font-size: 13px; color: var(--muted); }
+  .bars { display: grid; gap: 6px; margin-top: 12px; }
+  .bar-row { display: grid; grid-template-columns: 230px 1fr 1fr 100px; gap: 0; align-items: center; font-variant-numeric: tabular-nums; position: relative; }
+  .bar-row .name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding-right: 10px; }
+  .half { height: 14px; position: relative; }
+  .half.neg { border-right: 1px solid var(--muted); }
+  .fill { position: absolute; top: 0; bottom: 0; min-width: 2px; }
+  .half.neg .fill { right: 0; background: var(--bad); border-radius: 4px 0 0 4px; }
+  .half.pos .fill { left: 0; background: var(--good); border-radius: 0 4px 4px 0; }
+  .bar-row .val { text-align: right; }
+  .bar-row:hover .half, .bar-row:focus-visible .half { background: var(--track); }
+  .tip { position: absolute; z-index: 5; left: 240px; top: 20px; pointer-events: none; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; font-size: 12px; white-space: nowrap; box-shadow: 0 4px 14px rgba(0,0,0,.15); }
+  .tip div { display: flex; justify-content: space-between; gap: 16px; }
+  .tip span { color: var(--muted); }
+  .scroll { overflow-x: auto; margin-top: 10px; }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; font-variant-numeric: tabular-nums; }
+  th, td { padding: 5px 7px; border-bottom: 1px solid var(--line); text-align: left; white-space: nowrap; }
+  th { color: var(--muted); font-weight: 600; }
+  tr.grp td { font-weight: 600; background: var(--bg); }
+  .num { text-align: right; }
+  td.note { white-space: normal; min-width: 140px; max-width: 260px; color: var(--muted); font-size: 12px; }
+  td input, td select { width: 95px; padding: 3px 6px; }
+  td input[type=number] { text-align: right; }
+  td input[type=date] { width: 130px; }
+  .pill { font-size: 11px; padding: 1px 6px; border-radius: 4px; border: 1px solid var(--line); }
+  .pill.in { color: var(--good); border-color: var(--good); }
+  .pill.out { color: var(--bad); border-color: var(--bad); }
+  form { display: grid; gap: 12px; }
+  .fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 10px; }
+  label { display: grid; gap: 4px; min-width: 0; }
+  label span { font-size: 12px; color: var(--muted); }
+  input, select { font: inherit; padding: 6px 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); color: var(--fg); min-width: 0; width: 100%; }
+  .wide { grid-column: 1 / -1; }
+  .actions { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+  .btn { font: inherit; font-weight: 600; padding: 6px 16px; border-radius: 8px; border: 1px solid var(--fg); background: var(--fg); color: var(--bg); cursor: pointer; }
+  .btn2 { font: inherit; padding: 6px 14px; border-radius: 8px; border: 1px solid var(--line); background: var(--panel); color: var(--fg); cursor: pointer; text-decoration: none; display: inline-block; }
+  .del { font: inherit; font-size: 12px; border: 1px solid var(--line); background: transparent; color: var(--muted); border-radius: 6px; padding: 2px 8px; cursor: pointer; }
+  .del.armed { border-color: var(--bad); color: var(--bad); }
+  .msg { margin: 0; font-size: 13px; }
+  .empty { color: var(--muted); margin: 8px 0 0; }
+  details summary { cursor: pointer; color: var(--muted); }
+  button:focus-visible, input:focus-visible, select:focus-visible, a:focus-visible { outline: 2px solid var(--c0); outline-offset: 1px; }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div class="top">
+      <h1>Bots</h1>
+      <div class="actions">
+        <label style="display:flex;gap:8px;align-items:center"><span>Stichtag</span><select id="datum" style="width:auto"></select></label>
+        <a class="btn2" href="index.html">← P/L-Tracker</a>
+        <a class="btn2" href="bestaende.html">Bestände</a>
+      </div>
+    </div>
+    <p class="lede" id="lede"></p>
+  </header>
+
+  <section class="grid4" id="kpis"></section>
+
+  <section class="card">
+    <h2>Ergebnis je Bot</h2>
+    <p class="hint">Netto = Net Fees + uPnL der Position + Funding. Grün ist ein Gewinn, rot ein Verlust. Aufgeführt sind aktive Bots und gestoppte Bots, deren Position noch offen ist. Fahr über einen Balken, um die Bestandteile zu sehen.</p>
+    <div class="bars" id="bars"></div>
+  </section>
+
+  <section class="card">
+    <h2>Alle Bots</h2>
+    <p class="hint">uPnL und Funding stammen aus den Perp-Positionen auf der Bestände-Seite (gleiches Konto, gleicher Markt). Die Net Fees trägst du je Stichtag aus PerpPilot ein. Hat ein Bot keinen Wert zu diesem Tag, gilt der letzte bekannte. Status, Stopp-Datum und Fees lassen sich direkt in der Tabelle ändern.</p>
+    <div class="scroll"><table>
+      <thead><tr><th>Markt</th><th>Konto</th><th>Status</th><th>Start</th><th>Stopp</th><th class="num">Pool</th><th>Range</th><th class="num">Kurs</th><th class="num">Net Fees</th><th class="num">uPnL</th><th class="num">Funding</th><th class="num">Netto</th><th class="num">Netto/Pool</th><th class="num">Fee-APR</th><th>Notiz</th><th></th></tr></thead>
+      <tbody id="t-body"></tbody>
+    </table></div>
+  </section>
+
+  <section class="card" id="ohne-wrap">
+    <h2>Positionen ohne Bot</h2>
+    <p class="hint">Perp-Positionen, die keinem aktiven oder gestoppten Bot zugeordnet werden konnten, z. B. Hedges oder Reste von Bots, die als „abgeschlossen“ markiert sind.</p>
+    <div class="scroll"><table>
+      <thead><tr><th>Markt</th><th>Konto</th><th class="num">Menge</th><th class="num">Notional</th><th class="num">uPnL</th><th class="num">Funding</th><th>Notiz</th></tr></thead>
+      <tbody id="o-body"></tbody>
+    </table></div>
+  </section>
+
+  <section class="card">
+    <form id="form" autocomplete="off">
+      <h2>Bot anlegen</h2>
+      <div class="fields">
+        <label><span>Markt (z. B. XAG, xyz:TSLA)</span><input type="text" id="f-markt" maxlength="24" required></label>
+        <label style="grid-column: span 2"><span>Konto</span><select id="f-konto"></select></label>
+        <label><span>Start</span><input type="date" id="f-start"></label>
+        <label><span>Pool USD</span><input type="number" id="f-pool" step="0.01" min="0"></label>
+        <label><span>Range min</span><input type="number" id="f-min" step="any"></label>
+        <label><span>Range max</span><input type="number" id="f-max" step="any"></label>
+        <label><span>Fee Rate %</span><input type="number" id="f-fee" step="0.01" min="0"></label>
+        <label class="wide"><span>Notiz</span><input type="text" id="f-notiz" maxlength="120"></label>
+      </div>
+      <div class="actions"><button class="btn" type="submit">Bot speichern</button><p class="msg" id="f-msg"></p></div>
+    </form>
+  </section>
+
+  <details>
+    <summary>So wird gerechnet</summary>
+    <p><b>Zuordnung:</b> Jeder Bot handelt genau einen Markt auf einem Konto. Eine Perp-Position gehört zum aktiven Bot desselben Markts und Kontos. Gibt es keinen aktiven Bot, gehört sie zum zuletzt gestoppten Bot mit Status „gestoppt“. Bots mit Status „abgeschlossen“ bekommen keine Position mehr.</p>
+    <p><b>Status:</b> „gestoppt“ heißt, PerpPilot handelt nicht mehr, die Position ist aber noch offen. „Abgeschlossen“ heißt, die Position ist geschlossen oder in Spot umgewandelt. Für abgeschlossene Bots kannst du ein endgültiges Ergebnis eintragen (Feld „Netto“), sonst zeigt die Tabelle nur die Fees.</p>
+    <p><b>Fee-APR</b> = Net Fees ÷ Pool, hochgerechnet auf ein Jahr über die Laufzeit. <b>Netto/Pool</b> = Netto ÷ Pool.</p>
+  </details>
+</div>
+
+<script>
+(() => {
+  const KEY = 'web3u-pl-tracker-v2';
+  const usd = new Intl.NumberFormat('de-DE', { style: 'currency', currency: 'USD' });
+  const usd0 = new Intl.NumberFormat('de-DE', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 });
+  const usdS = new Intl.NumberFormat('de-DE', { style: 'currency', currency: 'USD', signDisplay: 'exceptZero' });
+  const pctS = new Intl.NumberFormat('de-DE', { maximumFractionDigits: 1, signDisplay: 'exceptZero' });
+  const pct = new Intl.NumberFormat('de-DE', { maximumFractionDigits: 1 });
+  const px = new Intl.NumberFormat('de-DE', { maximumSignificantDigits: 6 });
+  const r2 = (x) => Math.round(x * 100) / 100;
+  const $ = (id) => document.getElementById(id);
+  const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; };
+  const sign = (v) => (v > 0 ? 'good' : v < 0 ? 'bad' : '');
+  const num = (s) => (s === '' || s === null || s === undefined || !isFinite(+s) ? null : +s);
+  const day = (s) => { if (!s) return '—'; const [y, m, d] = String(s).split('-'); return d ? `${d}.${m}.${y.slice(2)}` : '—'; };
+  const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+  const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+  const days = (a, b) => Math.max(0, Math.round((Date.parse(b) - Date.parse(a)) / 864e5));
+  const norm = (m) => String(m || '').toUpperCase().replace(/^[A-Z0-9]+:/, '').replace(/[-/]USDC?$/, '').trim();
+
+  const load = () => { try { const s = JSON.parse(localStorage.getItem(KEY)); return s && Array.isArray(s.konten) ? s : null; } catch { return null; } };
+  const saveAll = (fn) => {
+    const s = load(); if (!s) return false;
+    for (const k of ['bots', 'botStaende', 'bestaende']) if (!Array.isArray(s[k])) s[k] = [];
+    fn(s);
+    try { localStorage.setItem(KEY, JSON.stringify(s)); return true; } catch { return false; }
+  };
+  let sel = null;
+
+  function delBtn(onDelete) {
+    const b = el('button', 'del', 'Löschen'); b.type = 'button';
+    b.addEventListener('click', () => { if (!b.classList.contains('armed')) { b.classList.add('armed'); b.textContent = 'Wirklich?'; return; } onDelete(); });
+    b.addEventListener('blur', () => { b.classList.remove('armed'); b.textContent = 'Löschen'; });
+    return b;
+  }
+  const setBot = (id, patch) => { saveAll((s) => { s.bots = s.bots.map((b) => (b.id === id ? { ...b, ...patch } : b)); }); render(); };
+
+  // Perp-Positionen je Konto: jeweils der letzte Bestands-Stichtag bis zum gewählten Datum
+  function perpsAt(s, d) {
+    const out = [];
+    for (const k of s.konten) {
+      const ds = s.bestaende.filter((b) => b.konto === k.id && b.datum <= d).map((b) => b.datum).sort();
+      const last = ds.at(-1); if (!last) continue;
+      out.push(...s.bestaende.filter((b) => b.konto === k.id && b.datum === last && b.typ === 'Perp').map((b) => ({ ...b, stand: last })));
+    }
+    return out;
+  }
+  const feesAt = (s, bot, d) => { const w = s.botStaende.filter((x) => x.bot === bot && x.datum <= d && x.fees !== null && x.fees !== undefined).sort((a, b) => (a.datum < b.datum ? -1 : 1)).at(-1); return w || null; };
+
+  function compute(s, d) {
+    const perps = perpsAt(s, d), pos = new Map(), ohne = [];
+    for (const p of perps) {
+      const c = s.bots.filter((b) => b.konto === p.konto && norm(b.markt) === norm(p.asset) && (!b.start || b.start <= d));
+      const aktiv = c.find((b) => b.status === 'aktiv');
+      const gest = c.filter((b) => b.status === 'gestoppt').sort((a, b) => ((a.stop || '') < (b.stop || '') ? 1 : -1))[0];
+      const t = aktiv || gest;
+      if (t && !pos.has(t.id)) pos.set(t.id, p); else ohne.push(p);
+    }
+    const rows = s.bots.filter((b) => !b.start || b.start <= d).map((b) => {
+      const p = pos.get(b.id) || null, f = feesAt(s, b.id, d), fees = f ? f.fees : null;
+      const upnl = p ? p.upnl || 0 : null, funding = p ? p.funding || 0 : null;
+      let netto = null;
+      if (b.status === 'abgeschlossen') netto = b.ergebnis !== null && b.ergebnis !== undefined ? b.ergebnis : null;
+      else netto = r2((fees || 0) + (upnl || 0) + (funding || 0));
+      const ende = b.status === 'aktiv' ? d : b.stop || d, lauf = b.start ? Math.max(1, days(b.start, ende)) : null;
+      const mark = p && p.menge ? Math.abs(p.wert / p.menge) : null;
+      const lage = mark === null || b.min === null || b.min === undefined || b.max === null || b.max === undefined ? null : mark < b.min ? 'unter' : mark > b.max ? 'über' : 'in';
+      return { b, p, fees, feesDatum: f ? f.datum : null, upnl, funding, netto, lauf, mark, lage,
+        apr: fees !== null && b.pool && lauf ? (fees / b.pool) * (365 / lauf) * 100 : null,
+        nettoPool: netto !== null && b.pool ? (netto / b.pool) * 100 : null };
+    });
+    return { rows, ohne };
+  }
+
+  function render() {
+    const s = load();
+    if (!s) { $('lede').textContent = 'Noch keine Daten in diesem Browser. Öffne zuerst den P/L-Tracker und importiere dort eine Sicherung.'; return; }
+    for (const k of ['bots', 'botStaende', 'bestaende']) if (!Array.isArray(s[k])) s[k] = [];
+    const dates = [...new Set([...s.bestaende.map((b) => b.datum), ...s.botStaende.map((b) => b.datum), today()])].sort().reverse();
+    if (!sel || !dates.includes(sel)) sel = dates[0];
+    $('datum').replaceChildren(...dates.map((d) => { const o = el('option', '', day(d)); o.value = d; return o; })); $('datum').value = sel;
+    const kSel = $('f-konto').value;
+    $('f-konto').replaceChildren(...s.konten.map((k) => { const o = el('option', '', `${k.wallet} · ${k.name}`); o.value = k.id; return o; }));
+    if (kSel) $('f-konto').value = kSel;
+    const kName = (id) => { const k = s.konten.find((x) => x.id === id); return k ? `${k.wallet} · ${k.name}` : '?'; };
+
+    const { rows, ohne } = compute(s, sel);
+    const live = rows.filter((r) => r.b.status !== 'abgeschlossen');
+    const sumFees = r2(rows.reduce((a, r) => a + (r.fees || 0), 0));
+    const sumU = r2(live.reduce((a, r) => a + (r.upnl || 0), 0)), sumF = r2(live.reduce((a, r) => a + (r.funding || 0), 0));
+    const aktiv = rows.filter((r) => r.b.status === 'aktiv'), out = aktiv.filter((r) => r.lage && r.lage !== 'in');
+    const ohneFees = aktiv.filter((r) => r.feesDatum !== sel).length;
+
+    $('lede').textContent = rows.length ? `Stichtag ${day(sel)}: ${aktiv.length} aktive, ${rows.filter((r) => r.b.status === 'gestoppt').length} gestoppte (Position offen), ${rows.filter((r) => r.b.status === 'abgeschlossen').length} abgeschlossene Bots.${ohneFees ? ` Bei ${ohneFees} aktiven Bots fehlen die Fees zu diesem Tag – es gilt der letzte bekannte Wert.` : ''}` : 'Noch keine Bots angelegt. Importiere die Bot-Liste über „Stichtag ergänzen“ auf der P/L-Seite oder lege unten Bots an.';
+
+    const kp = $('kpis'); kp.replaceChildren();
+    const tile = (label, big, sub, cls) => { const c = el('article', 'card'); c.append(el('div', 'label', label), el('div', 'big ' + (cls || ''), big), el('div', 'sub', sub)); kp.append(c); };
+    if (rows.length) {
+      tile('Net Fees (alle Bots)', usdS.format(sumFees), `${rows.filter((r) => r.fees !== null).length} Bots mit Fees`, sign(sumFees));
+      tile('uPnL offener Bot-Positionen', usdS.format(sumU), `${live.filter((r) => r.p).length} Positionen`, sign(sumU));
+      tile('Funding offener Positionen', usdS.format(sumF), 'seit Eröffnung der Position', sign(sumF));
+      const n = r2(live.reduce((a, r) => a + (r.netto || 0), 0));
+      tile('Netto aktive + gestoppte', usdS.format(n), 'Fees + uPnL + Funding', sign(n));
+      const leer = aktiv.filter((r) => !r.p);
+      tile('Out of Range', `${out.length} von ${aktiv.length}`, (out.length ? out.map((r) => r.b.markt).join(', ') : 'alle Bots mit Position in Range') + (leer.length ? ` · ohne Position (evtl. über Range): ${leer.map((r) => r.b.markt).join(', ')}` : ''), out.length ? 'warn' : '');
+    }
+
+    // Balken: Netto je Bot (divergierend um 0)
+    const br = live.filter((r) => r.netto !== null).sort((a, b) => a.netto - b.netto);
+    const max = Math.max(1, ...br.map((r) => Math.abs(r.netto)));
+    $('bars').replaceChildren(...(br.length ? br.map((r) => {
+      const row = el('div', 'bar-row'); row.tabIndex = 0;
+      const neg = el('div', 'half neg'), pos = el('div', 'half pos'), f = el('div', 'fill');
+      f.style.width = (Math.abs(r.netto) / max) * 100 + '%'; (r.netto < 0 ? neg : pos).append(f);
+      row.append(el('div', 'name', `${r.b.markt} · ${kName(r.b.konto).split(' · ')[1] || ''}`), neg, pos, el('div', 'val ' + sign(r.netto), usdS.format(r.netto)));
+      const tip = el('div', 'tip'); tip.hidden = true;
+      for (const [k, v] of [['Net Fees', r.fees], ['uPnL', r.upnl], ['Funding', r.funding]]) { const d = el('div'); d.append(el('span', '', k), el('b', '', v === null ? '—' : usdS.format(v))); tip.append(d); }
+      row.append(tip);
+      const show = () => { tip.hidden = false; }, hide = () => { tip.hidden = true; };
+      row.addEventListener('pointerenter', show); row.addEventListener('pointerleave', hide); row.addEventListener('focus', show); row.addEventListener('blur', hide);
+      return row;
+    }) : [el('p', 'empty', 'Keine aktiven oder gestoppten Bots mit Ergebnis.')]));
+
+    // Tabelle
+    const tb = $('t-body'); tb.replaceChildren();
+    const groups = [['aktiv', 'Aktiv'], ['gestoppt', 'Gestoppt – Position noch offen'], ['abgeschlossen', 'Abgeschlossen']];
+    for (const [st, title] of groups) {
+      const g = rows.filter((r) => r.b.status === st).sort((a, b) => (a.netto ?? a.fees ?? 0) - (b.netto ?? b.fees ?? 0));
+      if (!g.length) continue;
+      const gr = el('tr', 'grp'); const gt = el('td', '', `${title} (${g.length})`); gt.colSpan = 16; gr.append(gt); tb.append(gr);
+      for (const r of g) {
+        const b = r.b, tr = el('tr');
+        const stSel = document.createElement('select'); stSel.setAttribute('aria-label', 'Status');
+        for (const v of ['aktiv', 'gestoppt', 'abgeschlossen']) { const o = el('option', '', v); o.value = v; stSel.append(o); }
+        stSel.value = b.status; stSel.addEventListener('change', () => setBot(b.id, { status: stSel.value, stop: stSel.value === 'aktiv' ? null : b.stop || sel }));
+        const stopIn = document.createElement('input'); stopIn.type = 'date'; stopIn.value = b.stop || ''; stopIn.disabled = b.status === 'aktiv'; stopIn.setAttribute('aria-label', 'Stopp-Datum');
+        stopIn.addEventListener('change', () => setBot(b.id, { stop: stopIn.value || null }));
+        const feeIn = document.createElement('input'); feeIn.type = 'number'; feeIn.step = '0.01'; feeIn.value = r.feesDatum === sel && r.fees !== null ? r.fees : '';
+        feeIn.placeholder = r.fees !== null ? String(r.fees) : ''; feeIn.title = r.fees !== null && r.feesDatum !== sel ? `letzter Wert vom ${day(r.feesDatum)}` : 'Net Fees laut PerpPilot zu diesem Stichtag';
+        feeIn.setAttribute('aria-label', `Net Fees ${b.markt}`);
+        feeIn.addEventListener('change', () => {
+          const v = num(feeIn.value);
+          saveAll((s2) => { s2.botStaende = s2.botStaende.filter((x) => !(x.bot === b.id && x.datum === sel)); if (v !== null) s2.botStaende.push({ id: uid(), datum: sel, bot: b.id, fees: r2(v) }); });
+          render();
+        });
+        let nettoTd;
+        if (b.status === 'abgeschlossen') {
+          const ein = document.createElement('input'); ein.type = 'number'; ein.step = '0.01'; ein.value = b.ergebnis ?? ''; ein.placeholder = 'Ergebnis'; ein.title = 'Endgültiges Ergebnis des Bots (optional)';
+          ein.addEventListener('change', () => setBot(b.id, { ergebnis: num(ein.value) === null ? null : r2(num(ein.value)) }));
+          nettoTd = el('td', 'num'); nettoTd.append(ein);
+        } else nettoTd = el('td', 'num ' + sign(r.netto), r.netto === null ? '—' : usdS.format(r.netto));
+        const range = b.min !== null && b.min !== undefined && b.max !== null && b.max !== undefined ? `${px.format(b.min)}–${px.format(b.max)}` : '—';
+        const lageTd = el('td', 'num', r.mark === null ? '—' : px.format(r.mark) + ' ');
+        if (r.lage) lageTd.append(el('span', 'pill ' + (r.lage === 'in' ? 'in' : 'out'), r.lage === 'in' ? 'in Range' : r.lage === 'unter' ? 'unter Range' : 'über Range'));
+        else if (b.status === 'aktiv' && !r.p) lageTd.append(el('span', 'pill', 'keine Position'));
+        const act = el('td'); act.append(delBtn(() => { saveAll((s2) => { s2.bots = s2.bots.filter((x) => x.id !== b.id); s2.botStaende = s2.botStaende.filter((x) => x.bot !== b.id); }); render(); }));
+        const tdSel = el('td'); tdSel.append(stSel); const tdStop = el('td'); tdStop.append(stopIn); const tdFee = el('td', 'num'); tdFee.append(feeIn);
+        tr.append(el('td', '', b.markt), el('td', '', kName(b.konto)), tdSel, el('td', '', day(b.start)), tdStop,
+          el('td', 'num', b.pool ? usd0.format(b.pool) : '—'), el('td', '', range), lageTd, tdFee,
+          el('td', 'num ' + sign(r.upnl), r.upnl === null ? '—' : usdS.format(r.upnl)), el('td', 'num ' + sign(r.funding), r.funding === null ? '—' : usdS.format(r.funding)),
+          nettoTd, el('td', 'num ' + sign(r.nettoPool), r.nettoPool === null ? '—' : pctS.format(r.nettoPool) + ' %'),
+          el('td', 'num', r.apr === null ? '—' : pct.format(r.apr) + ' %'), el('td', 'note', b.notiz || ''), act);
+        tb.append(tr);
+      }
+    }
+
+    $('ohne-wrap').hidden = !ohne.length;
+    $('o-body').replaceChildren(...ohne.map((p) => {
+      const tr = el('tr');
+      tr.append(el('td', '', p.asset), el('td', '', kName(p.konto)), el('td', 'num', px.format(p.menge)), el('td', 'num', usd.format(p.wert)),
+        el('td', 'num ' + sign(p.upnl), p.upnl === null || p.upnl === undefined ? '—' : usdS.format(p.upnl)), el('td', 'num ' + sign(p.funding), p.funding === null || p.funding === undefined ? '—' : usdS.format(p.funding)), el('td', 'note', `${p.notiz || ''} (Stand ${day(p.stand)})`));
+      return tr;
+    }));
+  }
+
+  const msg = (id, t, ok) => { $(id).textContent = t; $(id).className = 'msg ' + (ok ? 'good' : 'bad'); };
+  $('f-start').value = today();
+  $('form').addEventListener('submit', (e) => {
+    e.preventDefault();
+    const markt = $('f-markt').value.trim(); if (!markt) return msg('f-msg', 'Bitte einen Markt angeben.');
+    const bot = { id: uid(), markt, konto: $('f-konto').value, status: 'aktiv', start: $('f-start').value || null, stop: null, pool: num($('f-pool').value), min: num($('f-min').value), max: num($('f-max').value), feeRate: num($('f-fee').value), ergebnis: null, notiz: $('f-notiz').value.trim() };
+    if (!saveAll((s) => { s.bots.push(bot); })) return msg('f-msg', 'Keine Daten gefunden. Öffne zuerst den P/L-Tracker.');
+    msg('f-msg', 'Bot gespeichert.', true);
+    ['f-markt', 'f-pool', 'f-min', 'f-max', 'f-fee', 'f-notiz'].forEach((id) => { $(id).value = ''; });
+    render();
+  });
+  $('datum').addEventListener('change', () => { sel = $('datum').value; render(); });
+  window.addEventListener('storage', (e) => { if (e.key === KEY) render(); });
+  render();
+})();
+</script>
+</body>
+</html>

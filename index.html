@@ -71,7 +71,7 @@
 <body>
 <div class="wrap">
   <header>
-    <div class="head"><h1>DeFi P/L-Tracker</h1><a class="btn2" href="bestaende.html">Bestände →</a></div>
+    <div class="head"><h1>DeFi P/L-Tracker</h1><span><a class="btn2" href="bestaende.html">Bestände →</a> <a class="btn2" href="bots.html">Bots →</a></span></div>
     <p class="lede" id="lede"></p>
   </header>
 
@@ -210,12 +210,12 @@
 
   function migrate(s) {
     if (!s || typeof s !== 'object' || !Array.isArray(s.staende) || !Array.isArray(s.flows)) return null;
-    if (Array.isArray(s.konten)) return { konten: s.konten, staende: s.staende, flows: s.flows, kurs: kursOrNull(s.kurs), bestaende: Array.isArray(s.bestaende) ? s.bestaende : [] };
+    if (Array.isArray(s.konten)) return { konten: s.konten, staende: s.staende, flows: s.flows, kurs: kursOrNull(s.kurs), bestaende: Array.isArray(s.bestaende) ? s.bestaende : [], bots: Array.isArray(s.bots) ? s.bots : [], botStaende: Array.isArray(s.botStaende) ? s.botStaende : [] };
     // Version 1: Stände und Buchungen pro Wallet ("Rabby", "Phantom")
     const konten = DEFAULT_KONTEN.map((k) => ({ ...k })), ids = {};
     for (const w of new Set([...s.staende, ...s.flows].map((x) => x.wallet))) { ids[w] = 'v1-' + w; konten.push({ id: ids[w], wallet: w, name: 'Gesamt (aus v1)' }); }
     return {
-      konten, kurs: null, bestaende: [],
+      konten, kurs: null, bestaende: [], bots: [], botStaende: [],
       staende: s.staende.map((x) => ({ id: x.id, datum: x.datum, konto: ids[x.wallet], wert: x.wert, notiz: x.notiz || '' })),
       flows: s.flows.map((f) => ({ id: f.id, datum: f.datum, art: f.betrag < 0 ? 'Auszahlung' : 'Einzahlung', konto: ids[f.wallet], betrag: Math.abs(f.betrag), eur: null, notiz: f.notiz || '' })),
     };
@@ -223,7 +223,7 @@
   let state = null;
   try { state = migrate(JSON.parse(localStorage.getItem(KEY))); } catch {}
   if (!state) { try { state = migrate(JSON.parse(localStorage.getItem(OLD))); } catch {} }
-  if (!state) state = { konten: DEFAULT_KONTEN.map((k) => ({ ...k })), staende: [], flows: [], kurs: null, bestaende: [] };
+  if (!state) state = { konten: DEFAULT_KONTEN.map((k) => ({ ...k })), staende: [], flows: [], kurs: null, bestaende: [], bots: [], botStaende: [] };
   const save = () => { try { localStorage.setItem(KEY, JSON.stringify(state)); return true; } catch { return false; } };
   let mode = 'pl';
 
@@ -524,7 +524,7 @@
       const s = migrate(JSON.parse(await file.text()));
       if (!s) throw new Error();
       state = s; save(); render();
-      msg('io-msg', `Importiert: ${s.konten.length} Konten, ${s.staende.length} Stände, ${s.flows.length} Buchungen, ${s.bestaende.length} Bestandspositionen.`, true);
+      msg('io-msg', `Importiert: ${s.konten.length} Konten, ${s.staende.length} Stände, ${s.flows.length} Buchungen, ${s.bestaende.length} Bestandspositionen, ${s.bots.length} Bots.`, true);
     } catch { msg('io-msg', 'Die Datei ist keine gültige Sicherung dieses Trackers.'); }
     e.target.value = '';
   });
@@ -532,8 +532,8 @@
   // Stichtag ergänzen: fügt hinzu bzw. ersetzt nur, was in der Datei steht (je Konto und Datum)
   function mergeStichtag(cur, add) {
     const arr = (x) => (Array.isArray(x) ? x : []);
-    const out = { ...cur, konten: [...cur.konten], staende: [...cur.staende], flows: [...cur.flows], bestaende: [...arr(cur.bestaende)] };
-    const n = { konten: 0, staende: 0, bestaende: 0, flows: 0, doppelt: 0 };
+    const out = { ...cur, konten: [...cur.konten], staende: [...cur.staende], flows: [...cur.flows], bestaende: [...arr(cur.bestaende)], bots: [...arr(cur.bots)], botStaende: [...arr(cur.botStaende)] };
+    const n = { konten: 0, staende: 0, bestaende: 0, flows: 0, doppelt: 0, bots: 0, botWerte: 0 };
     for (const k of arr(add.konten)) if (k && k.id && !out.konten.some((x) => x.id === k.id)) { out.konten.push({ id: k.id, wallet: String(k.wallet || ''), name: String(k.name || k.id) }); n.konten++; }
     const known = new Set(out.konten.map((k) => k.id));
     const fehlt = new Set();
@@ -562,6 +562,15 @@
       if (f.art === 'Umbuchung') e.ziel = f.ziel; else e.eur = numOrNull(f.eur);
       out.flows.push(e); have.add(sig(f)); n.flows++;
     }
+    for (const b of arr(add.bots)) {
+      if (!b || !b.id || !b.markt || !known.has(b.konto)) { if (b && b.konto && !known.has(b.konto)) fehlt.add(b.konto); continue; }
+      out.bots = out.bots.filter((x) => x.id !== b.id).concat({ ...b }); n.bots++;
+    }
+    const botIds = new Set(out.bots.map((b) => b.id));
+    for (const w of arr(add.botStaende)) {
+      if (!w || !/^\d{4}-\d{2}-\d{2}$/.test(w.datum) || !botIds.has(w.bot)) continue;
+      out.botStaende = out.botStaende.filter((x) => !(x.bot === w.bot && x.datum === w.datum)).concat({ id: w.id || uid(), datum: w.datum, bot: w.bot, fees: numOrNull(w.fees) }); n.botWerte++;
+    }
     return { out, n, fehlt: [...fehlt] };
   }
   $('imp-tag').addEventListener('change', async (e) => {
@@ -570,11 +579,11 @@
       const add = JSON.parse(await file.text());
       if (!add || typeof add !== 'object') throw new Error();
       const { out, n, fehlt } = mergeStichtag(state, add);
-      if (!n.staende && !n.bestaende && !n.flows && !n.konten) {
+      if (!n.staende && !n.bestaende && !n.flows && !n.konten && !n.bots && !n.botWerte) {
         msg('io-msg', fehlt.length ? `Nichts übernommen – unbekannte Konten: ${fehlt.join(', ')}` : 'Die Datei enthält nichts Neues.');
       } else {
         state = out; save(); render();
-        msg('io-msg', `Ergänzt: ${n.staende} Stände, ${n.bestaende} Bestandspositionen, ${n.flows} Buchungen${n.konten ? `, ${n.konten} Konten` : ''}${n.doppelt ? ` (${n.doppelt} Buchungen waren schon vorhanden)` : ''}${fehlt.length ? ` – übersprungen, unbekannte Konten: ${fehlt.join(', ')}` : ''}.`, !fehlt.length);
+        msg('io-msg', `Ergänzt: ${n.staende} Stände, ${n.bestaende} Bestandspositionen, ${n.flows} Buchungen${n.konten ? `, ${n.konten} Konten` : ''}${n.bots || n.botWerte ? `, ${n.bots} Bots, ${n.botWerte} Bot-Werte` : ''}${n.doppelt ? ` (${n.doppelt} Buchungen waren schon vorhanden)` : ''}${fehlt.length ? ` – übersprungen, unbekannte Konten: ${fehlt.join(', ')}` : ''}.`, !fehlt.length);
       }
     } catch { msg('io-msg', 'Die Datei ist keine gültige Stichtag-Datei.'); }
     e.target.value = '';
