@@ -163,6 +163,7 @@
         <button class="btn2" type="button" id="exp-json">Sicherung exportieren (JSON)</button>
         <button class="btn2" type="button" id="exp-csv">Verlauf als CSV</button>
         <label class="btn2" style="display:inline-block">Sicherung importieren<input type="file" id="imp" accept=".json,application/json" hidden></label>
+        <label class="btn2" style="display:inline-block" title="Fügt Stände, Bestände und Buchungen aus einer Stichtag-Datei hinzu, ohne andere Daten zu überschreiben">Stichtag ergänzen<input type="file" id="imp-tag" accept=".json,application/json" hidden></label>
         <p class="msg" id="io-msg"></p>
       </div>
     </div>
@@ -526,6 +527,63 @@
       msg('io-msg', `Importiert: ${s.konten.length} Konten, ${s.staende.length} Stände, ${s.flows.length} Buchungen, ${s.bestaende.length} Bestandspositionen.`, true);
     } catch { msg('io-msg', 'Die Datei ist keine gültige Sicherung dieses Trackers.'); }
     e.target.value = '';
+  });
+
+  // Stichtag ergänzen: fügt hinzu bzw. ersetzt nur, was in der Datei steht (je Konto und Datum)
+  function mergeStichtag(cur, add) {
+    const arr = (x) => (Array.isArray(x) ? x : []);
+    const out = { ...cur, konten: [...cur.konten], staende: [...cur.staende], flows: [...cur.flows], bestaende: [...arr(cur.bestaende)] };
+    const n = { konten: 0, staende: 0, bestaende: 0, flows: 0, doppelt: 0 };
+    for (const k of arr(add.konten)) if (k && k.id && !out.konten.some((x) => x.id === k.id)) { out.konten.push({ id: k.id, wallet: String(k.wallet || ''), name: String(k.name || k.id) }); n.konten++; }
+    const known = new Set(out.konten.map((k) => k.id));
+    const fehlt = new Set();
+    const okRow = (r) => {
+      if (!r || !/^\d{4}-\d{2}-\d{2}$/.test(r.datum)) return false;
+      if (!known.has(r.konto)) { if (r.konto) fehlt.add(r.konto); return false; }
+      return true;
+    };
+    for (const st of arr(add.staende)) {
+      if (!okRow(st) || !isFinite(+st.wert)) continue;
+      out.staende = out.staende.filter((x) => !(x.konto === st.konto && x.datum === st.datum));
+      out.staende.push({ id: st.id || uid(), datum: st.datum, konto: st.konto, wert: r2(+st.wert), upnl: numOrNull(st.upnl), fees: numOrNull(st.fees), funding: numOrNull(st.funding), notiz: String(st.notiz || '') });
+      n.staende++;
+    }
+    const neu = arr(add.bestaende).filter((b) => okRow(b) && isFinite(+b.wert));
+    const keys = new Set(neu.map((b) => b.konto + '|' + b.datum));
+    out.bestaende = out.bestaende.filter((b) => !keys.has(b.konto + '|' + b.datum));
+    for (const b of neu) { out.bestaende.push({ ...b, id: b.id || uid(), wert: r2(+b.wert) }); n.bestaende++; }
+    const sig = (f) => [f.datum, f.art, f.konto, f.ziel || '', r2(+f.betrag)].join('|');
+    const have = new Set(out.flows.map(sig));
+    for (const f of arr(add.flows)) {
+      if (!okRow(f) || !(+f.betrag > 0) || !['Einzahlung', 'Auszahlung', 'Altbestand', 'Umbuchung'].includes(f.art)) continue;
+      if (f.art === 'Umbuchung' && !known.has(f.ziel)) { fehlt.add(f.ziel); continue; }
+      if (have.has(sig(f))) { n.doppelt++; continue; }
+      const e = { id: f.id || uid(), datum: f.datum, art: f.art, konto: f.konto, betrag: r2(+f.betrag), notiz: String(f.notiz || '') };
+      if (f.art === 'Umbuchung') e.ziel = f.ziel; else e.eur = numOrNull(f.eur);
+      out.flows.push(e); have.add(sig(f)); n.flows++;
+    }
+    return { out, n, fehlt: [...fehlt] };
+  }
+  $('imp-tag').addEventListener('change', async (e) => {
+    const file = e.target.files[0]; if (!file) return;
+    try {
+      const add = JSON.parse(await file.text());
+      if (!add || typeof add !== 'object') throw new Error();
+      const { out, n, fehlt } = mergeStichtag(state, add);
+      if (!n.staende && !n.bestaende && !n.flows && !n.konten) {
+        msg('io-msg', fehlt.length ? `Nichts übernommen – unbekannte Konten: ${fehlt.join(', ')}` : 'Die Datei enthält nichts Neues.');
+      } else {
+        state = out; save(); render();
+        msg('io-msg', `Ergänzt: ${n.staende} Stände, ${n.bestaende} Bestandspositionen, ${n.flows} Buchungen${n.konten ? `, ${n.konten} Konten` : ''}${n.doppelt ? ` (${n.doppelt} Buchungen waren schon vorhanden)` : ''}${fehlt.length ? ` – übersprungen, unbekannte Konten: ${fehlt.join(', ')}` : ''}.`, !fehlt.length);
+      }
+    } catch { msg('io-msg', 'Die Datei ist keine gültige Stichtag-Datei.'); }
+    e.target.value = '';
+  });
+
+  // Änderungen aus einem anderen Tab (z. B. Bestände-Seite) übernehmen
+  window.addEventListener('storage', (e) => {
+    if (e.key !== KEY || !e.newValue) return;
+    try { const s = migrate(JSON.parse(e.newValue)); if (s) { state = s; render(); } } catch {}
   });
 
   let rt; window.addEventListener('resize', () => { clearTimeout(rt); rt = setTimeout(() => renderChart(timeline()), 150); });
