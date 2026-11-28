@@ -86,6 +86,12 @@
     <p class="lede" id="lede"></p>
   </header>
 
+  <section class="card" id="warn" hidden style="border-color: var(--bad)">
+    <h2 class="bad">⚠ Offene Orders prüfen</h2>
+    <ul id="warn-list" style="margin:8px 0 0; padding-left:18px"></ul>
+    <p class="hint">Stand des letzten Abrufs auf der Bestände-Seite. Verwaiste Orders auf der Börse im Reiter „Open Orders“ <b>nur für diesen Markt</b> stornieren – nicht „Cancel All“, sonst werden auch die Orders laufender Bots gelöscht.</p>
+  </section>
+
   <section class="grid4" id="kpis"></section>
 
   <section class="card">
@@ -287,6 +293,16 @@
     const kName = (id) => { const k = s.konten.find((x) => x.id === id); return k ? `${k.wallet} · ${k.name}` : '?'; };
 
     fillSpot(s);
+    // Warnungen: offene Orders ohne aktiven Bot bzw. aktive Bots ohne Orders (Texte aus Börsendaten nur als Text einfügen)
+    const warn = [];
+    const li = (vor, markt, nach) => { const e = el('li'); e.append(vor, el('b', '', markt), nach); return e; };
+    for (const [konto, snap] of Object.entries(s.offeneOrders || {})) {
+      const aktiv = s.bots.filter((b) => b.konto === konto && b.status === 'aktiv');
+      for (const o of snap.liste) if (o.n > 0 && !aktiv.some((b) => norm(b.markt) === norm(o.markt))) warn.push(li(`${kName(konto)}${o.sub ? ' (' + o.sub + ')' : ''}: `, String(o.markt), ` hat ${o.n} offene Orders, aber keinen aktiven Bot – verwaist? (Stand ${day(snap.datum)})`));
+      for (const b of aktiv) if (!snap.liste.some((o) => norm(o.markt) === norm(b.markt) && o.n > 0)) warn.push(li(`${kName(konto)}: aktiver Bot `, b.markt, ` hat keine offenen Orders – läuft er noch? (Stand ${day(snap.datum)})`));
+    }
+    $('warn').hidden = !warn.length;
+    $('warn-list').replaceChildren(...warn);
     const { rows, ohne } = compute(s, sel);
     const live = rows.filter((r) => r.b.status !== 'abgeschlossen');
     const sumFees = r2(rows.reduce((a, r) => a + (r.fees || 0), 0));

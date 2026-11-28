@@ -359,8 +359,11 @@
     if (kontowert === null) throw new Error('Kein Kontowert erhalten – stimmt die Adresse?');
     const spotWert = rows.filter((x) => x.typ === 'Spot').reduce((a, x) => a + x.wert, 0);
     rows.unshift({ typ: 'Saldo', asset: 'USDC', menge: r2(kontowert - spotWert), wert: r2(kontowert - spotWert), einstand: null, upnl: null, funding: null, notiz: 'Kontowert minus Spot, inkl. uPnL' });
+    const oo = await Promise.all(names.map((dex) => hl(dex ? { type: 'openOrders', user: addr, dex } : { type: 'openOrders', user: addr })));
+    const cnt = new Map(); for (const list of oo) for (const o of list) cnt.set(o.coin, (cnt.get(o.coin) || 0) + 1);
+    const orders = [...cnt.entries()].map(([markt, n]) => ({ markt, n, sub: '' }));
     const real = await fetchHlRealisiert(addr, since);
-    return { kontowert: r2(kontowert), pnlAll, upnl: r2(upnl), funding: r2(funding), rows, real };
+    return { kontowert: r2(kontowert), pnlAll, upnl: r2(upnl), funding: r2(funding), rows, real, orders };
   }
 
   // Realisierter PnL, Handelsgebühren und Funding je Markt und Tag (UTC) aus der Handelshistorie.
@@ -402,10 +405,11 @@
     if (!subs.length) throw new Error('Kein Lighter-Konto zu dieser Adresse gefunden.');
     const info = new Map(ad.asset_details.map((x) => [x.asset_id, x]));
     const details = await Promise.all(subs.map((a) => lget(base, `/account?by=index&value=${a.index}`)));
-    const rows = []; let kontowert = 0, upnl = 0, funding = 0, n = 0;
+    const rows = [], orders = []; let kontowert = 0, upnl = 0, funding = 0, n = 0;
     details.forEach((d, i) => {
       const a = d.accounts[0], label = a.account_type === 0 ? 'Main' : `Sub ${++n} (…${String(a.index).slice(-4)})`;
       const tav = +a.total_asset_value; let saldo = tav, stable = 'USDC', spotSum = 0; const subRows = [];
+      for (const q of a.positions || []) if (+q.open_order_count) orders.push({ markt: q.symbol, n: +q.open_order_count, sub: label });
       for (const x of a.assets || []) {
         const raw = +x.balance + +x.margin_balance;
         if (STABLE.includes(x.symbol.toUpperCase())) { saldo += +x.balance; if (+x.margin_balance || +x.balance) stable = x.symbol; continue; }
@@ -425,7 +429,7 @@
       kontowert += saldo + spotSum;
     });
     const real = await fetchLighterRealisiert(base, subs.map((x) => x.index), since);
-    return { kontowert: r2(kontowert), pnlAll: null, upnl: r2(upnl), funding: r2(funding), rows, real };
+    return { kontowert: r2(kontowert), pnlAll: null, upnl: r2(upnl), funding: r2(funding), rows, real, orders };
   }
 
   // Lighter: realisierter PnL steht je Trade in ask_/bid_account_pnl. Gebühr = PerpPilot-Integrator-Fee (Einheit 1e-6 des Volumens).
@@ -474,6 +478,13 @@
     }
   }
 
+  const normM = (m) => String(m || '').toUpperCase().replace(/^[A-Z0-9]+:/, '').replace(/[-/]USDC?$/, '').trim();
+  // Offene Orders eines Kontos, zu denen es keinen aktiven Bot gibt
+  function verwaist(s, konto) {
+    const snap = (s.offeneOrders || {})[konto]; if (!snap) return [];
+    const aktiv = (s.bots || []).filter((b) => b.konto === konto && b.status === 'aktiv').map((b) => normM(b.markt));
+    return snap.liste.filter((o) => o.n > 0 && !aktiv.includes(normM(o.markt)));
+  }
   const okAddr = (a) => /^0x[0-9a-fA-F]{40}$/.test(a);
   const apiOf = (k) => (k.api ? k.api : k.hl ? { src: 'hl', addr: k.hl } : null);
   const guessSrc = (k) => (/hyperliquid/i.test(k.name) ? 'hl' : /robinhood/i.test(k.name) ? 'rh' : /lighter/i.test(k.name) ? 'lt' : '');
@@ -500,6 +511,8 @@
       carryEinstand(s, konto, datum, r.rows);
       s.konten = s.konten.map((k) => { if (k.id !== konto) return k; const { hl: _old, ...rest } = k; return { ...rest, api: { src, addr } }; });
       s.bestaende = s.bestaende.filter((b) => !(b.datum === datum && b.konto === konto)).concat(r.rows.map((x) => ({ id: uid(), datum, konto, ...x })));
+      if (r.orders) s.offeneOrders = { ...(s.offeneOrders || {}), [konto]: { datum, zeit: new Date().toISOString(), liste: r.orders } };
+      r.verwaist = verwaist(s, konto);
       if (r.real) {
         if (!Array.isArray(s.realisiert)) s.realisiert = [];
         s.realisiert = s.realisiert.filter((x) => !(x.konto === konto && x.tag >= r.real.ab)).concat(r.real.rows.map((x) => ({ konto, ...x })));
@@ -524,7 +537,7 @@
     busy(true); msg('h-msg', `Rufe ${SRC_NAME[src]} ab …`, true);
     try {
       const r = await abrufen(konto, src, addr, datum); sel = datum;
-      msg('h-msg', `Kontowert ${usd.format(r.kontowert)} · ${r.rows.length} Zeilen übernommen${r.pnlAll === null ? '' : ` · ${SRC_NAME[src]}s eigener All-time-PnL: ${usdS.format(r.pnlAll)}`}`, true);
+      msg('h-msg', `Kontowert ${usd.format(r.kontowert)} · ${r.rows.length} Zeilen übernommen${r.pnlAll === null ? '' : ` · ${SRC_NAME[src]}s eigener All-time-PnL: ${usdS.format(r.pnlAll)}`}${r.verwaist && r.verwaist.length ? ` · ⚠ offene Orders ohne aktiven Bot: ${r.verwaist.map((o) => `${o.markt} (${o.n})`).join(', ')}` : ''}`, !(r.verwaist && r.verwaist.length));
       fillHl(); render();
     } catch (e) { msg('h-msg', 'Abruf fehlgeschlagen: ' + (e.message || e)); }
     finally { busy(false); }
@@ -537,7 +550,7 @@
     busy(true); const out = [];
     for (const k of ks) {
       const a = apiOf(k); msg('h-msg', `Rufe ${k.wallet} · ${k.name} ab …`, true);
-      try { const r = await abrufen(k.id, a.src, a.addr, datum); out.push(`${k.name}: ${usd.format(r.kontowert)}`); }
+      try { const r = await abrufen(k.id, a.src, a.addr, datum); out.push(`${k.name}: ${usd.format(r.kontowert)}${r.verwaist && r.verwaist.length ? ` ⚠ Orders ohne Bot: ${r.verwaist.map((o) => `${o.markt} (${o.n})`).join(', ')}` : ''}`); }
       catch (e) { out.push(`${k.name}: Fehler (${e.message || e})`); }
     }
     sel = datum; busy(false); fillHl(); render();
