@@ -90,15 +90,15 @@
 
   <section class="card">
     <h2>Ergebnis je Bot</h2>
-    <p class="hint">Netto = Net Fees + uPnL der Position + Funding. Grün ist ein Gewinn, rot ein Verlust. Aufgeführt sind aktive Bots und gestoppte Bots, deren Position noch offen ist. Fahr über einen Balken, um die Bestandteile zu sehen.</p>
+    <p class="hint">Netto = realisierter PnL − Handelsgebühren + Funding + uPnL, direkt vom Exchange (derzeit Hyperliquid). Ohne Handelsdaten gilt die Näherung Net Fees + uPnL + Funding (markiert mit ≈); * heißt, die Handelsdaten beginnen erst nach dem Bot-Start. Grün ist ein Gewinn, rot ein Verlust. Aufgeführt sind aktive Bots und gestoppte Bots, deren Position noch offen ist. Fahr über einen Balken, um die Bestandteile zu sehen.</p>
     <div class="bars" id="bars"></div>
   </section>
 
   <section class="card">
     <h2>Alle Bots</h2>
-    <p class="hint">uPnL und Funding stammen aus den Perp-Positionen auf der Bestände-Seite (gleiches Konto, gleicher Markt). Die Net Fees trägst du je Stichtag aus PerpPilot ein. Hat ein Bot keinen Wert zu diesem Tag, gilt der letzte bekannte. Status, Stopp-Datum und Fees lassen sich direkt in der Tabelle ändern.</p>
+    <p class="hint">uPnL kommt aus den Perp-Positionen der Bestände-Seite (gleiches Konto, gleicher Markt). Realisiert und Funding kommen aus der Handelshistorie, die beim Abruf mitgeladen wird (derzeit Hyperliquid). Die Net Fees aus PerpPilot trägst du je Stichtag ein, sie dienen zur Information. Hat ein Bot keinen Wert zu diesem Tag, gilt der letzte bekannte. Status, Stopp-Datum und Fees lassen sich direkt in der Tabelle ändern.</p>
     <div class="scroll"><table>
-      <thead><tr><th>Markt</th><th>Konto</th><th>Status</th><th>Start</th><th>Stopp</th><th class="num">Pool</th><th>Range</th><th class="num">Kurs</th><th class="num">Net Fees</th><th class="num">uPnL</th><th class="num">Funding</th><th class="num">Netto</th><th class="num">Netto/Pool</th><th class="num">Fee-APR</th><th>Notiz</th><th></th></tr></thead>
+      <thead><tr><th>Markt</th><th>Konto</th><th>Status</th><th>Start</th><th>Stopp</th><th class="num">Pool</th><th>Range</th><th class="num">Kurs</th><th class="num" title="Laut PerpPilot">Net Fees</th><th class="num" title="Realisierter PnL minus Handelsgebühren, laut Exchange">Realisiert</th><th class="num">uPnL</th><th class="num">Funding</th><th class="num">Netto</th><th class="num">Netto/Pool</th><th class="num">Fee-APR</th><th>Notiz</th><th></th></tr></thead>
       <tbody id="t-body"></tbody>
     </table></div>
   </section>
@@ -133,6 +133,7 @@
     <summary>So wird gerechnet</summary>
     <p><b>Zuordnung:</b> Jeder Bot handelt genau einen Markt auf einem Konto. Eine Perp-Position gehört zum aktiven Bot desselben Markts und Kontos. Gibt es keinen aktiven Bot, gehört sie zum zuletzt gestoppten Bot mit Status „gestoppt“. Bots mit Status „abgeschlossen“ bekommen keine Position mehr.</p>
     <p><b>Status:</b> „gestoppt“ heißt, PerpPilot handelt nicht mehr, die Position ist aber noch offen. „Abgeschlossen“ heißt, die Position ist geschlossen oder in Spot umgewandelt. Für abgeschlossene Bots kannst du ein endgültiges Ergebnis eintragen (Feld „Netto“), sonst zeigt die Tabelle nur die Fees.</p>
+    <p><b>Warum nicht einfach Net Fees + uPnL?</b> Hyperliquid verbucht beim Verkauf einer Stufe den Gewinn oder Verlust gegenüber dem <i>durchschnittlichen</i> Einstand. Fällt der Kurs, entstehen so laufend realisierte Verluste, während der uPnL klein bleibt. Nur realisiert + uPnL + Funding − Gebühren ergibt das echte Ergebnis. Die Net Fees aus PerpPilot sind darin bereits enthalten und dienen nur zur Information.</p>
     <p><b>Fee-APR</b> = Net Fees ÷ Pool, hochgerechnet auf ein Jahr über die Laufzeit. <b>Netto/Pool</b> = Netto ÷ Pool.</p>
   </details>
 </div>
@@ -197,14 +198,23 @@
     }
     const rows = s.bots.filter((b) => !b.start || b.start <= d).map((b) => {
       const p = pos.get(b.id) || null, f = feesAt(s, b.id, d), fees = f ? f.fees : null;
-      const upnl = p ? p.upnl || 0 : null, funding = p ? p.funding || 0 : null;
+      const upnl = p ? p.upnl || 0 : null;
+      // Realisierte Daten vom Exchange (falls für dieses Konto abgerufen)
+      const ab = (s.realisiertAb || {})[b.konto] || null, bis = b.status !== 'aktiv' && b.stop && b.stop < d ? b.stop : d;
+      let real = null, funding = p ? p.funding || 0 : null, quelle = 'näherung', voll = false;
+      if (ab) {
+        const e = (s.realisiert || []).filter((x) => x.konto === b.konto && norm(x.markt) === norm(b.markt) && (!b.start || x.tag >= b.start) && x.tag <= bis);
+        real = r2(e.reduce((a, x) => a + x.pnl - x.fee, 0)); funding = r2(e.reduce((a, x) => a + x.funding, 0));
+        quelle = 'exchange'; voll = !!b.start && b.start >= ab;
+      }
       let netto = null;
-      if (b.status === 'abgeschlossen') netto = b.ergebnis !== null && b.ergebnis !== undefined ? b.ergebnis : null;
+      if (quelle === 'exchange') netto = r2(real + funding + (upnl || 0));
+      else if (b.status === 'abgeschlossen') netto = b.ergebnis !== null && b.ergebnis !== undefined ? b.ergebnis : null;
       else netto = r2((fees || 0) + (upnl || 0) + (funding || 0));
       const ende = b.status === 'aktiv' ? d : b.stop || d, lauf = b.start ? Math.max(1, days(b.start, ende)) : null;
       const mark = p && p.menge ? Math.abs(p.wert / p.menge) : null;
       const lage = mark === null || b.min === null || b.min === undefined || b.max === null || b.max === undefined ? null : mark < b.min ? 'unter' : mark > b.max ? 'über' : 'in';
-      return { b, p, fees, feesDatum: f ? f.datum : null, upnl, funding, netto, lauf, mark, lage,
+      return { b, p, fees, feesDatum: f ? f.datum : null, upnl, funding, real, quelle, voll, ab, netto, lauf, mark, lage,
         apr: fees !== null && b.pool && lauf ? (fees / b.pool) * (365 / lauf) * 100 : null,
         nettoPool: netto !== null && b.pool ? (netto / b.pool) * 100 : null };
     });
@@ -237,9 +247,9 @@
     if (rows.length) {
       tile('Net Fees (alle Bots)', usdS.format(sumFees), `${rows.filter((r) => r.fees !== null).length} Bots mit Fees`, sign(sumFees));
       tile('uPnL offener Bot-Positionen', usdS.format(sumU), `${live.filter((r) => r.p).length} Positionen`, sign(sumU));
-      tile('Funding offener Positionen', usdS.format(sumF), 'seit Eröffnung der Position', sign(sumF));
+      tile('Funding (aktive + gestoppte)', usdS.format(sumF), 'im Bot-Zeitraum bzw. seit Positionseröffnung', sign(sumF));
       const n = r2(live.reduce((a, r) => a + (r.netto || 0), 0));
-      tile('Netto aktive + gestoppte', usdS.format(n), 'Fees + uPnL + Funding', sign(n));
+      tile('Netto aktive + gestoppte', usdS.format(n), 'laut Exchange, sonst Näherung (≈)', sign(n));
       const leer = aktiv.filter((r) => !r.p);
       tile('Out of Range', `${out.length} von ${aktiv.length}`, (out.length ? out.map((r) => r.b.markt).join(', ') : 'alle Bots mit Position in Range') + (leer.length ? ` · ohne offene Position: ${leer.map((r) => r.b.markt).join(', ')}` : ''), out.length ? 'warn' : '');
     }
@@ -253,7 +263,7 @@
       f.style.width = (Math.abs(r.netto) / max) * 100 + '%'; (r.netto < 0 ? neg : pos).append(f);
       row.append(el('div', 'name', `${r.b.markt} · ${kName(r.b.konto).split(' · ')[1] || ''}`), neg, pos, el('div', 'val ' + sign(r.netto), usdS.format(r.netto)));
       const tip = el('div', 'tip'); tip.hidden = true;
-      for (const [k, v] of [['Net Fees', r.fees], ['uPnL', r.upnl], ['Funding', r.funding]]) { const d = el('div'); d.append(el('span', '', k), el('b', '', v === null ? '—' : usdS.format(v))); tip.append(d); }
+      for (const [k, v] of [['Net Fees (PerpPilot)', r.fees], ['Realisiert', r.real], ['uPnL', r.upnl], ['Funding', r.funding]]) { const d = el('div'); d.append(el('span', '', k), el('b', '', v === null ? '—' : usdS.format(v))); tip.append(d); }
       row.append(tip);
       const show = () => { tip.hidden = false; }, hide = () => { tip.hidden = true; };
       row.addEventListener('pointerenter', show); row.addEventListener('pointerleave', hide); row.addEventListener('focus', show); row.addEventListener('blur', hide);
@@ -266,7 +276,7 @@
     for (const [st, title] of groups) {
       const g = rows.filter((r) => r.b.status === st).sort((a, b) => (a.netto ?? a.fees ?? 0) - (b.netto ?? b.fees ?? 0));
       if (!g.length) continue;
-      const gr = el('tr', 'grp'); const gt = el('td', '', `${title} (${g.length})`); gt.colSpan = 16; gr.append(gt); tb.append(gr);
+      const gr = el('tr', 'grp'); const gt = el('td', '', `${title} (${g.length})`); gt.colSpan = 17; gr.append(gt); tb.append(gr);
       for (const r of g) {
         const b = r.b, tr = el('tr');
         const stSel = document.createElement('select'); stSel.setAttribute('aria-label', 'Status');
@@ -283,11 +293,14 @@
           render();
         });
         let nettoTd;
-        if (b.status === 'abgeschlossen') {
+        if (b.status === 'abgeschlossen' && r.quelle !== 'exchange') {
           const ein = document.createElement('input'); ein.type = 'number'; ein.step = '0.01'; ein.value = b.ergebnis ?? ''; ein.placeholder = 'Ergebnis'; ein.title = 'Endgültiges Ergebnis des Bots (optional)';
           ein.addEventListener('change', () => setBot(b.id, { ergebnis: num(ein.value) === null ? null : r2(num(ein.value)) }));
           nettoTd = el('td', 'num'); nettoTd.append(ein);
-        } else nettoTd = el('td', 'num ' + sign(r.netto), r.netto === null ? '—' : usdS.format(r.netto));
+        } else {
+          nettoTd = el('td', 'num ' + sign(r.netto), r.netto === null ? '—' : usdS.format(r.netto) + (r.quelle === 'exchange' ? (r.voll ? '' : ' *') : ' ≈'));
+          nettoTd.title = r.quelle === 'exchange' ? (r.voll ? 'Realisiert + Funding + uPnL laut Exchange' : `Unvollständig: Handelsdaten liegen erst ab ${day(r.ab)} vor, der Bot lief schon vorher`) : 'Näherung: Net Fees (PerpPilot) + uPnL + Funding – noch keine Handelsdaten vom Exchange';
+        }
         const range = b.min !== null && b.min !== undefined && b.max !== null && b.max !== undefined ? `${px.format(b.min)}–${px.format(b.max)}` : '—';
         const lageTd = el('td', 'num', r.mark === null ? '—' : px.format(r.mark) + ' ');
         if (r.lage) lageTd.append(el('span', 'pill ' + (r.lage === 'in' ? 'in' : 'out'), r.lage === 'in' ? 'in Range' : r.lage === 'unter' ? 'unter Range' : 'über Range'));
@@ -296,7 +309,7 @@
         const tdSel = el('td'); tdSel.append(stSel); const tdStop = el('td'); tdStop.append(stopIn); const tdFee = el('td', 'num'); tdFee.append(feeIn);
         tr.append(el('td', '', b.markt), el('td', '', kName(b.konto)), tdSel, el('td', '', day(b.start)), tdStop,
           el('td', 'num', b.pool ? usd0.format(b.pool) : '—'), el('td', '', range), lageTd, tdFee,
-          el('td', 'num ' + sign(r.upnl), r.upnl === null ? '—' : usdS.format(r.upnl)), el('td', 'num ' + sign(r.funding), r.funding === null ? '—' : usdS.format(r.funding)),
+          el('td', 'num ' + sign(r.real), r.real === null ? '—' : usdS.format(r.real)), el('td', 'num ' + sign(r.upnl), r.upnl === null ? '—' : usdS.format(r.upnl)), el('td', 'num ' + sign(r.funding), r.funding === null ? '—' : usdS.format(r.funding)),
           nettoTd, el('td', 'num ' + sign(r.nettoPool), r.nettoPool === null ? '—' : pctS.format(r.nettoPool) + ' %'),
           el('td', 'num', r.apr === null ? '—' : pct.format(r.apr) + ' %'), el('td', 'note', b.notiz || ''), act);
         tb.append(tr);

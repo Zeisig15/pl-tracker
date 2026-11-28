@@ -359,7 +359,31 @@
     if (kontowert === null) throw new Error('Kein Kontowert erhalten – stimmt die Adresse?');
     const spotWert = rows.filter((x) => x.typ === 'Spot').reduce((a, x) => a + x.wert, 0);
     rows.unshift({ typ: 'Saldo', asset: 'USDC', menge: r2(kontowert - spotWert), wert: r2(kontowert - spotWert), einstand: null, upnl: null, funding: null, notiz: 'Kontowert minus Spot, inkl. uPnL' });
-    return { kontowert: r2(kontowert), pnlAll, upnl: r2(upnl), funding: r2(funding), rows };
+    const real = await fetchHlRealisiert(addr);
+    return { kontowert: r2(kontowert), pnlAll, upnl: r2(upnl), funding: r2(funding), rows, real };
+  }
+
+  // Realisierter PnL, Handelsgebühren und Funding je Markt und Tag (UTC) aus der Handelshistorie.
+  // Hyperliquid liefert nur die letzten ~10.000 Trades; ist die Grenze erreicht, gilt der erste Tag als unvollständig.
+  async function fetchHlRealisiert(addr) {
+    const since = Date.now() - 60 * 864e5, fills = [], fund = [];
+    for (let t = since, i = 0; i < 8; i++) {
+      const f = await hl({ type: 'userFillsByTime', user: addr, startTime: t }); fills.push(...f);
+      if (f.length < 2000) break; t = f.at(-1).time + 1;
+    }
+    for (let t = since, i = 0; i < 20; i++) {
+      const f = await hl({ type: 'userFunding', user: addr, startTime: t }); fund.push(...f);
+      if (f.length < 500) break; t = f.at(-1).time + 1;
+    }
+    const tag = (ms) => new Date(ms).toISOString().slice(0, 10), m = new Map();
+    const get = (coin, d) => { const k = coin + '|' + d; if (!m.has(k)) m.set(k, { markt: coin, tag: d, pnl: 0, fee: 0, funding: 0, n: 0 }); return m.get(k); };
+    for (const x of fills) { if (x.coin.startsWith('@')) continue; const e = get(x.coin, tag(x.time)); e.pnl += +x.closedPnl; e.fee += +x.fee + +(x.builderFee || 0); e.n++; }
+    for (const x of fund) { const e = get(x.delta.coin, tag(x.time)); e.funding += +x.delta.usdc; }
+    const first = fills.length ? tag(Math.min(...fills.map((x) => x.time))) : null;
+    const gekappt = fills.length >= 9000;
+    const ab = first && gekappt ? tag(Date.parse(first) + 864e5) : tag(since);
+    const rows = [...m.values()].filter((e) => e.tag >= ab).map((e) => ({ ...e, pnl: r2(e.pnl), fee: r2(e.fee), funding: r2(e.funding) }));
+    return { ab, rows };
   }
 
   // ---- Lighter / Robinhood Lighter (öffentliche REST-API, nur lesend) ----
@@ -436,6 +460,12 @@
       carryEinstand(s, konto, datum, r.rows);
       s.konten = s.konten.map((k) => { if (k.id !== konto) return k; const { hl: _old, ...rest } = k; return { ...rest, api: { src, addr } }; });
       s.bestaende = s.bestaende.filter((b) => !(b.datum === datum && b.konto === konto)).concat(r.rows.map((x) => ({ id: uid(), datum, konto, ...x })));
+      if (r.real) {
+        if (!Array.isArray(s.realisiert)) s.realisiert = [];
+        s.realisiert = s.realisiert.filter((x) => !(x.konto === konto && x.tag >= r.real.ab)).concat(r.real.rows.map((x) => ({ konto, ...x })));
+        const prev = (s.realisiertAb || {})[konto];
+        s.realisiertAb = { ...(s.realisiertAb || {}), [konto]: prev && prev < r.real.ab ? prev : r.real.ab };
+      }
       const old = s.staende.find((x) => x.datum === datum && x.konto === konto);
       s.staende = s.staende.filter((x) => x !== old).concat({ id: old ? old.id : uid(), datum, konto, wert: r.kontowert, upnl: r.upnl, fees: null, funding: r.funding, notiz: `automatisch (${SRC_NAME[src]})` });
     });

@@ -210,7 +210,7 @@
 
   function migrate(s) {
     if (!s || typeof s !== 'object' || !Array.isArray(s.staende) || !Array.isArray(s.flows)) return null;
-    if (Array.isArray(s.konten)) return { konten: s.konten, staende: s.staende, flows: s.flows, kurs: kursOrNull(s.kurs), bestaende: Array.isArray(s.bestaende) ? s.bestaende : [], bots: Array.isArray(s.bots) ? s.bots : [], botStaende: Array.isArray(s.botStaende) ? s.botStaende : [] };
+    if (Array.isArray(s.konten)) return { konten: s.konten, staende: s.staende, flows: s.flows, kurs: kursOrNull(s.kurs), bestaende: Array.isArray(s.bestaende) ? s.bestaende : [], bots: Array.isArray(s.bots) ? s.bots : [], botStaende: Array.isArray(s.botStaende) ? s.botStaende : [], realisiert: Array.isArray(s.realisiert) ? s.realisiert : [], realisiertAb: s.realisiertAb && typeof s.realisiertAb === 'object' ? s.realisiertAb : {} };
     // Version 1: Stände und Buchungen pro Wallet ("Rabby", "Phantom")
     const konten = DEFAULT_KONTEN.map((k) => ({ ...k })), ids = {};
     for (const w of new Set([...s.staende, ...s.flows].map((x) => x.wallet))) { ids[w] = 'v1-' + w; konten.push({ id: ids[w], wallet: w, name: 'Gesamt (aus v1)' }); }
