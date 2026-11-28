@@ -48,7 +48,7 @@
   tr.sum td { font-weight: 600; }
   .num { text-align: right; }
   td.note { white-space: normal; min-width: 120px; color: var(--muted); }
-  td input { width: 130px; padding: 3px 6px; text-align: right; }
+  td input { width: 140px; padding: 3px 6px; text-align: right; }
   .typ { font-size: 11px; padding: 1px 6px; border-radius: 4px; border: 1px solid var(--line); color: var(--muted); }
   form { display: grid; gap: 12px; }
   .fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 10px; }
@@ -103,7 +103,7 @@
     <h2>Nach Konto</h2>
     <p class="hint">Werte lassen sich direkt in der Tabelle ändern. „Abgleich“ vergleicht die Summe mit dem Kontostand auf der P/L-Seite zum selben Stichtag.</p>
     <div class="scroll"><table>
-      <thead><tr><th>Asset</th><th>Typ</th><th class="num">Menge</th><th class="num">Wert USD</th><th class="num">Einstand</th><th class="num">PnL</th><th>Notiz</th><th></th></tr></thead>
+      <thead><tr><th>Asset</th><th>Typ</th><th class="num">Menge</th><th class="num" title="Wert ÷ Menge">Kurs</th><th class="num">Wert USD</th><th class="num">Einstand</th><th class="num">PnL</th><th>Notiz</th><th></th></tr></thead>
       <tbody id="k-body"></tbody>
     </table></div>
   </section>
@@ -113,7 +113,7 @@
     <p class="hint">Menge negativ = Short. Notional ist der Positionswert, nicht dein Kapital.</p>
     <p class="empty" id="p-empty">Keine Perp-Positionen zu diesem Stichtag.</p>
     <div class="scroll" id="p-wrap"><table>
-      <thead><tr><th>Markt</th><th>Konto</th><th class="num">Menge</th><th class="num">Notional</th><th class="num">uPnL</th><th class="num">Funding</th><th>Notiz</th><th></th></tr></thead>
+      <thead><tr><th>Markt</th><th>Konto</th><th class="num">Menge</th><th class="num" title="Notional ÷ Menge">Kurs</th><th class="num">Notional</th><th class="num">uPnL</th><th class="num">Funding</th><th>Notiz</th><th></th></tr></thead>
       <tbody id="p-body"></tbody>
     </table></div>
   </section>
@@ -200,6 +200,14 @@
     td.append(inp); return td;
   }
 
+  const kursF2 = new Intl.NumberFormat('de-DE', { style: 'currency', currency: 'USD', minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const kursF4 = new Intl.NumberFormat('de-DE', { style: 'currency', currency: 'USD', minimumFractionDigits: 2, maximumFractionDigits: 4 });
+  function kursCell(b) {
+    const m = Math.abs(b.menge || 0), stable = b.typ === 'Saldo' || STABLE.includes(String(b.asset).toUpperCase());
+    const k = !stable && m > 0 ? Math.abs(b.wert) / m : null;
+    return el('td', 'num', k === null ? '—' : (k >= 100 ? kursF2 : kursF4).format(k));
+  }
+
   function render() {
     const s = load();
     const B = s && Array.isArray(s.bestaende) ? s.bestaende : [];
@@ -254,17 +262,17 @@
     const kb = $('k-body'); kb.replaceChildren();
     for (const k of s ? s.konten : []) {
       const mine = val.filter((b) => b.konto === k.id); if (!mine.length) continue;
-      const g = el('tr', 'grp'); const gt = el('td', '', `${k.wallet} · ${k.name}`); gt.colSpan = 8; g.append(gt); kb.append(g);
+      const g = el('tr', 'grp'); const gt = el('td', '', `${k.wallet} · ${k.name}`); gt.colSpan = 9; g.append(gt); kb.append(g);
       for (const b of mine.sort((x, y) => y.wert - x.wert)) {
         const tr = el('tr'), act = el('td'), p = pnlOf(b);
         act.append(delBtn(() => { saveB((arr) => arr.filter((x) => x.id !== b.id)); render(); }));
-        tr.append(el('td', '', b.asset), el('td', '', ''), editCell(b, 'menge', true), editCell(b, 'wert'), editCell(b, 'einstand'),
+        tr.append(el('td', '', b.asset), el('td', '', ''), editCell(b, 'menge', true), kursCell(b), editCell(b, 'wert'), editCell(b, 'einstand'),
           el('td', 'num ' + sign(p), p === null ? '—' : usdS.format(p)), el('td', 'note', b.notiz || ''), act);
         tr.children[1].append(el('span', 'typ', b.typ));
         kb.append(tr);
       }
       const sum = r2(mine.reduce((a, b) => a + b.wert, 0)), st = staende.find((x) => x.konto === k.id);
-      const tr = el('tr', 'sum'); const l = el('td', '', 'Summe'); l.colSpan = 3;
+      const tr = el('tr', 'sum'); const l = el('td', '', 'Summe'); l.colSpan = 4;
       const cmp = el('td', 'note'); if (st) { const d = r2(sum - st.wert); cmp.textContent = `Kontostand ${usd.format(st.wert)} · Abgleich ${usdS.format(d)}`; if (Math.abs(d) > 20) cmp.className = 'note warn'; }
       tr.append(l, el('td', 'num', usd.format(sum)), el('td'), el('td'), cmp, el('td')); kb.append(tr);
     }
@@ -274,7 +282,7 @@
     $('p-body').replaceChildren(...perps.sort((x, y) => (x.upnl || 0) - (y.upnl || 0)).map((b) => {
       const tr = el('tr'), act = el('td');
       act.append(delBtn(() => { saveB((arr) => arr.filter((x) => x.id !== b.id)); render(); }));
-      tr.append(el('td', '', b.asset), el('td', '', kName(s, b.konto)), editCell(b, 'menge', true), editCell(b, 'wert'), editCell(b, 'upnl'), editCell(b, 'funding'), el('td', 'note', b.notiz || ''), act);
+      tr.append(el('td', '', b.asset), el('td', '', kName(s, b.konto)), editCell(b, 'menge', true), kursCell(b), editCell(b, 'wert'), editCell(b, 'upnl'), editCell(b, 'funding'), el('td', 'note', b.notiz || ''), act);
       return tr;
     }));
   }
