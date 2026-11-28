@@ -49,6 +49,7 @@
   .wide { grid-column: 1 / -1; }
   .actions { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
   .btn { font: inherit; font-weight: 600; padding: 6px 16px; border-radius: 8px; border: 1px solid var(--fg); background: var(--fg); color: var(--bg); cursor: pointer; }
+  a.btn2 { text-decoration: none; }
   .btn2 { font: inherit; padding: 6px 14px; border-radius: 8px; border: 1px solid var(--line); background: var(--panel); color: var(--fg); cursor: pointer; }
   .msg { margin: 0; font-size: 13px; }
   .scroll { overflow-x: auto; margin-top: 10px; }
@@ -70,7 +71,7 @@
 <body>
 <div class="wrap">
   <header>
-    <h1>DeFi P/L-Tracker</h1>
+    <div class="head"><h1>DeFi P/L-Tracker</h1><a class="btn2" href="bestaende.html">Bestände →</a></div>
     <p class="lede" id="lede"></p>
   </header>
 
@@ -208,12 +209,12 @@
 
   function migrate(s) {
     if (!s || typeof s !== 'object' || !Array.isArray(s.staende) || !Array.isArray(s.flows)) return null;
-    if (Array.isArray(s.konten)) return { konten: s.konten, staende: s.staende, flows: s.flows, kurs: kursOrNull(s.kurs) };
+    if (Array.isArray(s.konten)) return { konten: s.konten, staende: s.staende, flows: s.flows, kurs: kursOrNull(s.kurs), bestaende: Array.isArray(s.bestaende) ? s.bestaende : [] };
     // Version 1: Stände und Buchungen pro Wallet ("Rabby", "Phantom")
     const konten = DEFAULT_KONTEN.map((k) => ({ ...k })), ids = {};
     for (const w of new Set([...s.staende, ...s.flows].map((x) => x.wallet))) { ids[w] = 'v1-' + w; konten.push({ id: ids[w], wallet: w, name: 'Gesamt (aus v1)' }); }
     return {
-      konten, kurs: null,
+      konten, kurs: null, bestaende: [],
       staende: s.staende.map((x) => ({ id: x.id, datum: x.datum, konto: ids[x.wallet], wert: x.wert, notiz: x.notiz || '' })),
       flows: s.flows.map((f) => ({ id: f.id, datum: f.datum, art: f.betrag < 0 ? 'Auszahlung' : 'Einzahlung', konto: ids[f.wallet], betrag: Math.abs(f.betrag), eur: null, notiz: f.notiz || '' })),
     };
@@ -221,7 +222,7 @@
   let state = null;
   try { state = migrate(JSON.parse(localStorage.getItem(KEY))); } catch {}
   if (!state) { try { state = migrate(JSON.parse(localStorage.getItem(OLD))); } catch {} }
-  if (!state) state = { konten: DEFAULT_KONTEN.map((k) => ({ ...k })), staende: [], flows: [], kurs: null };
+  if (!state) state = { konten: DEFAULT_KONTEN.map((k) => ({ ...k })), staende: [], flows: [], kurs: null, bestaende: [] };
   const save = () => { try { localStorage.setItem(KEY, JSON.stringify(state)); return true; } catch { return false; } };
   let mode = 'pl';
 
@@ -522,7 +523,7 @@
       const s = migrate(JSON.parse(await file.text()));
       if (!s) throw new Error();
       state = s; save(); render();
-      msg('io-msg', `Importiert: ${s.konten.length} Konten, ${s.staende.length} Stände, ${s.flows.length} Buchungen.`, true);
+      msg('io-msg', `Importiert: ${s.konten.length} Konten, ${s.staende.length} Stände, ${s.flows.length} Buchungen, ${s.bestaende.length} Bestandspositionen.`, true);
     } catch { msg('io-msg', 'Die Datei ist keine gültige Sicherung dieses Trackers.'); }
     e.target.value = '';
   });

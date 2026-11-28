@@ -1,0 +1,296 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bestände – DeFi P/L-Tracker</title>
+<style>
+  :root {
+    --bg: #f6f7f9; --panel: #ffffff; --fg: #1b1f27; --muted: #5f6775; --line: #dde1e7;
+    --good: #12805c; --bad: #c2362f; --c0: #3b6fd8; --track: #eceff3; --warn: #9a6400;
+    color-scheme: light;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #12151b; --panel: #1a1e26; --fg: #e8ebf0; --muted: #9aa3b2; --line: #2c323d;
+      --good: #3ccf91; --bad: #f2716a; --c0: #6f9bf0; --track: #242a34; --warn: #e0b050; color-scheme: dark; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--fg); font: 14px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  .wrap { max-width: 1150px; margin: 0 auto; padding: 24px 16px 48px; display: grid; gap: 20px; }
+  h1 { margin: 0; font-size: 28px; font-weight: 600; }
+  h2 { margin: 0; font-size: 16px; font-weight: 600; }
+  .top { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px; }
+  .lede { margin: 6px 0 0; color: var(--muted); max-width: 75ch; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 18px; min-width: 0; }
+  .grid4 { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 14px; }
+  .label { font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
+  .big { font-size: 26px; font-weight: 600; font-variant-numeric: tabular-nums; margin: 6px 0 2px; }
+  .sub { font-size: 13px; color: var(--muted); }
+  .good { color: var(--good); } .bad { color: var(--bad); } .warn { color: var(--warn); }
+  .hint { margin: 4px 0 0; font-size: 13px; color: var(--muted); }
+  .bars { display: grid; gap: 8px; margin-top: 12px; }
+  .bar-row { display: grid; grid-template-columns: 90px 1fr 110px 52px; gap: 10px; align-items: center; font-variant-numeric: tabular-nums; position: relative; }
+  .bar-row .name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .track { height: 14px; background: var(--track); border-radius: 4px; position: relative; }
+  .fill { position: absolute; left: 0; top: 0; bottom: 0; background: var(--c0); border-radius: 0 4px 4px 0; min-width: 2px; }
+  .fill.neg { background: var(--bad); }
+  .bar-row .val, .bar-row .pc { text-align: right; }
+  .bar-row .pc { color: var(--muted); }
+  .bar-row:hover .track, .bar-row:focus-visible .track { outline: 2px solid var(--line); outline-offset: 2px; }
+  .tip { position: absolute; z-index: 5; left: 100px; top: 22px; pointer-events: none; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; font-size: 12px; white-space: nowrap; box-shadow: 0 4px 14px rgba(0,0,0,.15); }
+  .tip div { display: flex; justify-content: space-between; gap: 16px; }
+  .tip span { color: var(--muted); }
+  .scroll { overflow-x: auto; margin-top: 10px; }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; font-variant-numeric: tabular-nums; }
+  th, td { padding: 5px 8px; border-bottom: 1px solid var(--line); text-align: left; white-space: nowrap; }
+  th { color: var(--muted); font-weight: 600; }
+  tr.grp td { font-weight: 600; background: var(--bg); }
+  tr.sum td { font-weight: 600; }
+  .num { text-align: right; }
+  td.note { white-space: normal; min-width: 120px; color: var(--muted); }
+  td input { width: 130px; padding: 3px 6px; text-align: right; }
+  .typ { font-size: 11px; padding: 1px 6px; border-radius: 4px; border: 1px solid var(--line); color: var(--muted); }
+  form { display: grid; gap: 12px; }
+  .fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 10px; }
+  label { display: grid; gap: 4px; min-width: 0; }
+  label span { font-size: 12px; color: var(--muted); }
+  input, select { font: inherit; padding: 6px 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); color: var(--fg); min-width: 0; width: 100%; }
+  .wide { grid-column: 1 / -1; }
+  .actions { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+  .btn { font: inherit; font-weight: 600; padding: 6px 16px; border-radius: 8px; border: 1px solid var(--fg); background: var(--fg); color: var(--bg); cursor: pointer; }
+  .btn2 { font: inherit; padding: 6px 14px; border-radius: 8px; border: 1px solid var(--line); background: var(--panel); color: var(--fg); cursor: pointer; text-decoration: none; display: inline-block; }
+  .del { font: inherit; font-size: 12px; border: 1px solid var(--line); background: transparent; color: var(--muted); border-radius: 6px; padding: 2px 8px; cursor: pointer; }
+  .del.armed { border-color: var(--bad); color: var(--bad); }
+  .msg { margin: 0; font-size: 13px; }
+  .empty { color: var(--muted); margin: 8px 0 0; }
+  button:focus-visible, input:focus-visible, select:focus-visible, a:focus-visible { outline: 2px solid var(--c0); outline-offset: 1px; }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div class="top">
+      <h1>Bestände</h1>
+      <div class="actions">
+        <label style="display:flex;gap:8px;align-items:center"><span>Stichtag</span><select id="datum" style="width:auto"></select></label>
+        <a class="btn2" href="index.html">← P/L-Tracker</a>
+      </div>
+    </div>
+    <p class="lede" id="lede"></p>
+  </header>
+
+  <section class="grid4" id="kpis"></section>
+
+  <section class="card">
+    <h2>Nach Asset</h2>
+    <p class="hint">Salden und Spot-Bestände aller Konten, zusammengefasst je Asset. Perp-Positionen sind nicht enthalten, deren Ergebnis steckt bereits im Saldo. Fahr über einen Balken, um zu sehen, auf welchen Konten das Asset liegt.</p>
+    <div class="bars" id="bars"></div>
+  </section>
+
+  <section class="card">
+    <h2>Nach Konto</h2>
+    <p class="hint">Werte lassen sich direkt in der Tabelle ändern. „Abgleich“ vergleicht die Summe mit dem Kontostand auf der P/L-Seite zum selben Stichtag.</p>
+    <div class="scroll"><table>
+      <thead><tr><th>Asset</th><th>Typ</th><th class="num">Menge</th><th class="num">Wert USD</th><th class="num">Einstand</th><th class="num">PnL</th><th>Notiz</th><th></th></tr></thead>
+      <tbody id="k-body"></tbody>
+    </table></div>
+  </section>
+
+  <section class="card">
+    <h2>Offene Perp-Positionen</h2>
+    <p class="hint">Menge negativ = Short. Notional ist der Positionswert, nicht dein Kapital.</p>
+    <p class="empty" id="p-empty">Keine Perp-Positionen zu diesem Stichtag.</p>
+    <div class="scroll" id="p-wrap"><table>
+      <thead><tr><th>Markt</th><th>Konto</th><th class="num">Menge</th><th class="num">Notional</th><th class="num">uPnL</th><th class="num">Funding</th><th>Notiz</th><th></th></tr></thead>
+      <tbody id="p-body"></tbody>
+    </table></div>
+  </section>
+
+  <section class="card">
+    <form id="form" autocomplete="off">
+      <h2>Position hinzufügen</h2>
+      <p class="hint"><b>Saldo</b>: Stablecoin-Guthaben eines Kontos (darf negativ sein, z. B. Kredit). <b>Spot</b>: gehaltene Coins/Token. <b>Perp</b>: offene Hebelposition (nur zur Info, zählt nicht zum Wert).</p>
+      <div class="fields">
+        <label><span>Datum</span><input type="date" id="f-datum" required></label>
+        <label class="wide"><span>Konto</span><select id="f-konto"></select></label>
+        <label><span>Typ</span><select id="f-typ"><option>Spot</option><option>Saldo</option><option>Perp</option></select></label>
+        <label><span>Asset / Markt</span><input type="text" id="f-asset" maxlength="20" required></label>
+        <label><span>Menge</span><input type="number" id="f-menge" step="any" inputmode="decimal"></label>
+        <label><span id="f-wert-l">Wert USD</span><input type="number" id="f-wert" step="0.01" inputmode="decimal" required></label>
+        <label id="f-einstand-w"><span>Einstand USD (optional)</span><input type="number" id="f-einstand" step="0.01" inputmode="decimal"></label>
+        <label id="f-upnl-w" hidden><span>uPnL USD</span><input type="number" id="f-upnl" step="0.01" inputmode="decimal"></label>
+        <label id="f-funding-w" hidden><span>Funding USD</span><input type="number" id="f-funding" step="0.01" inputmode="decimal"></label>
+        <label class="wide"><span>Notiz (z. B. Subkonto)</span><input type="text" id="f-notiz" maxlength="120"></label>
+      </div>
+      <div class="actions"><button class="btn" type="submit">Speichern</button><p class="msg" id="f-msg"></p></div>
+    </form>
+  </section>
+
+  <section class="card">
+    <h2>Neuer Stichtag</h2>
+    <p class="hint">Kopiert alle Positionen des gewählten Stichtags auf ein neues Datum. Danach musst du nur noch Mengen und Werte in der Tabelle anpassen.</p>
+    <div class="actions" style="margin-top:10px">
+      <input type="date" id="c-datum" style="width:auto">
+      <button class="btn2" type="button" id="copy">Stichtag kopieren</button>
+      <p class="msg" id="c-msg"></p>
+    </div>
+  </section>
+</div>
+
+<script>
+(() => {
+  const KEY = 'web3u-pl-tracker-v2';
+  const usd = new Intl.NumberFormat('de-DE', { style: 'currency', currency: 'USD' });
+  const usdS = new Intl.NumberFormat('de-DE', { style: 'currency', currency: 'USD', signDisplay: 'exceptZero' });
+  const qty = new Intl.NumberFormat('de-DE', { maximumFractionDigits: 8 });
+  const pctF = new Intl.NumberFormat('de-DE', { maximumFractionDigits: 1 });
+  const r2 = (x) => Math.round(x * 100) / 100;
+  const $ = (id) => document.getElementById(id);
+  const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; };
+  const sign = (v) => (v > 0 ? 'good' : v < 0 ? 'bad' : '');
+  const num = (s) => (s === '' || s === null || s === undefined || !isFinite(+s) ? null : +s);
+  const day = (s) => { const [y, m, d] = String(s).split('-'); return d ? `${d}.${m}.${y}` : '—'; };
+  const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+  const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+  const STABLE = ['USDC', 'USDG', 'USDT', 'USDE', 'DAI', 'USDH'];
+
+  // Gemeinsamer Speicher mit der P/L-Seite: immer frisch lesen und nur "bestaende" ändern.
+  const load = () => { try { const s = JSON.parse(localStorage.getItem(KEY)); return s && Array.isArray(s.konten) ? s : null; } catch { return null; } };
+  const saveB = (fn) => {
+    const s = load(); if (!s) return false;
+    s.bestaende = fn(Array.isArray(s.bestaende) ? s.bestaende : []);
+    try { localStorage.setItem(KEY, JSON.stringify(s)); return true; } catch { return false; }
+  };
+
+  let sel = null;
+  const kName = (s, id) => { const k = s.konten.find((x) => x.id === id); return k ? `${k.wallet} · ${k.name}` : '(gelöschtes Konto)'; };
+  const pnlOf = (b) => (b.typ === 'Perp' ? b.upnl : b.einstand !== null && b.einstand !== undefined ? r2(b.wert - b.einstand) : b.upnl ?? null);
+
+  function delBtn(onDelete) {
+    const b = el('button', 'del', 'Löschen'); b.type = 'button';
+    b.addEventListener('click', () => { if (!b.classList.contains('armed')) { b.classList.add('armed'); b.textContent = 'Wirklich?'; return; } onDelete(); });
+    b.addEventListener('blur', () => { b.classList.remove('armed'); b.textContent = 'Löschen'; });
+    return b;
+  }
+  function editCell(b, field, digits) {
+    const td = el('td', 'num'), inp = document.createElement('input');
+    inp.type = 'number'; inp.step = 'any'; inp.value = b[field] ?? ''; inp.setAttribute('aria-label', `${b.asset} ${field}`);
+    inp.addEventListener('change', () => {
+      const v = num(inp.value); if (v === null && field === 'wert') { inp.value = b.wert; return; }
+      saveB((arr) => arr.map((x) => (x.id === b.id ? { ...x, [field]: v === null ? null : (digits ? v : r2(v)) } : x))); render();
+    });
+    td.append(inp); return td;
+  }
+
+  function render() {
+    const s = load();
+    const B = s && Array.isArray(s.bestaende) ? s.bestaende : [];
+    const dates = [...new Set(B.map((b) => b.datum))].sort().reverse();
+    if (!sel || !dates.includes(sel)) sel = dates[0] || null;
+    $('datum').replaceChildren(...dates.map((d) => { const o = el('option', '', day(d)); o.value = d; return o; }));
+    if (sel) $('datum').value = sel;
+    $('f-konto').replaceChildren(...(s ? s.konten : []).map((k) => { const o = el('option', '', `${k.wallet} · ${k.name}`); o.value = k.id; return o; }));
+
+    const rows = B.filter((b) => b.datum === sel);
+    const val = rows.filter((b) => b.typ !== 'Perp'), perps = rows.filter((b) => b.typ === 'Perp');
+    const total = r2(val.reduce((a, b) => a + b.wert, 0));
+    const stable = r2(val.filter((b) => STABLE.includes(b.asset.toUpperCase())).reduce((a, b) => a + b.wert, 0));
+    const upnl = r2(perps.reduce((a, b) => a + (b.upnl || 0), 0));
+    const staende = s ? s.staende.filter((x) => x.datum === sel) : [];
+    const kontoSum = r2(staende.reduce((a, x) => a + x.wert, 0));
+
+    if (!s) $('lede').textContent = 'Noch keine Daten in diesem Browser. Öffne zuerst den P/L-Tracker und importiere dort eine Sicherung.';
+    else if (!rows.length) $('lede').textContent = 'Noch keine Bestände erfasst. Trag unten Positionen ein oder importiere eine Sicherung mit Beständen auf der P/L-Seite.';
+    else $('lede').textContent = `Stichtag ${day(sel)}: ${rows.length} Positionen auf ${new Set(rows.map((b) => b.konto)).size} Konten.`;
+
+    // Kennzahlen
+    const kp = $('kpis'); kp.replaceChildren();
+    const tile = (label, big, sub, cls) => { const c = el('article', 'card'); c.append(el('div', 'label', label), el('div', 'big ' + (cls || ''), big), el('div', 'sub', sub)); kp.append(c); };
+    if (rows.length) {
+      tile('Bestandswert', usd.format(total), 'Salden + Spot, ohne Perp-Notional');
+      tile('Stablecoins', usd.format(stable), total ? `${pctF.format((stable / total) * 100)} % des Bestands` : '');
+      tile('Spot ohne Stablecoins', usd.format(r2(total - stable)), total ? `${pctF.format(((total - stable) / total) * 100)} % – Kursrisiko` : '');
+      tile('Perp-uPnL', usdS.format(upnl), `${perps.length} offene Positionen`, sign(upnl));
+      if (staende.length) { const d = r2(total - kontoSum); tile('Abgleich mit Kontoständen', usdS.format(d), `Kontostände ${usd.format(kontoSum)}`, Math.abs(d) > 50 ? 'warn' : ''); }
+    }
+
+    // Balken nach Asset
+    const byAsset = new Map();
+    for (const b of val) { const k = b.asset.toUpperCase(); const e = byAsset.get(k) || { name: b.asset, wert: 0, parts: [] }; e.wert += b.wert; e.parts.push(b); byAsset.set(k, e); }
+    const assets = [...byAsset.values()].map((e) => ({ a: e.name, wert: r2(e.wert), parts: e.parts })).sort((x, y) => y.wert - x.wert);
+    const maxAbs = Math.max(1, ...assets.map((x) => Math.abs(x.wert)));
+    $('bars').replaceChildren(...(assets.length ? assets.map((x) => {
+      const row = el('div', 'bar-row'); row.tabIndex = 0;
+      const tr = el('div', 'track'), f = el('div', 'fill' + (x.wert < 0 ? ' neg' : ''));
+      f.style.width = (Math.abs(x.wert) / maxAbs) * 100 + '%'; tr.append(f);
+      row.append(el('div', 'name', x.a), tr, el('div', 'val ' + (x.wert < 0 ? 'bad' : ''), usd.format(x.wert)), el('div', 'pc', total ? pctF.format((x.wert / total) * 100) + ' %' : ''));
+      const tip = el('div', 'tip'); tip.hidden = true;
+      for (const p of x.parts) { const d = el('div'); d.append(el('span', '', `${kName(s, p.konto)}${p.notiz ? ' (' + p.notiz + ')' : ''}`), el('b', '', usd.format(p.wert))); tip.append(d); }
+      row.append(tip);
+      const show = () => { tip.hidden = false; }, hide = () => { tip.hidden = true; };
+      row.addEventListener('pointerenter', show); row.addEventListener('pointerleave', hide); row.addEventListener('focus', show); row.addEventListener('blur', hide);
+      return row;
+    }) : [el('p', 'empty', 'Keine Bestände zu diesem Stichtag.')]));
+
+    // Tabelle nach Konto
+    const kb = $('k-body'); kb.replaceChildren();
+    for (const k of s ? s.konten : []) {
+      const mine = val.filter((b) => b.konto === k.id); if (!mine.length) continue;
+      const g = el('tr', 'grp'); const gt = el('td', '', `${k.wallet} · ${k.name}`); gt.colSpan = 8; g.append(gt); kb.append(g);
+      for (const b of mine.sort((x, y) => y.wert - x.wert)) {
+        const tr = el('tr'), act = el('td'), p = pnlOf(b);
+        act.append(delBtn(() => { saveB((arr) => arr.filter((x) => x.id !== b.id)); render(); }));
+        tr.append(el('td', '', b.asset), el('td', '', ''), editCell(b, 'menge', true), editCell(b, 'wert'), editCell(b, 'einstand'),
+          el('td', 'num ' + sign(p), p === null ? '—' : usdS.format(p)), el('td', 'note', b.notiz || ''), act);
+        tr.children[1].append(el('span', 'typ', b.typ));
+        kb.append(tr);
+      }
+      const sum = r2(mine.reduce((a, b) => a + b.wert, 0)), st = staende.find((x) => x.konto === k.id);
+      const tr = el('tr', 'sum'); const l = el('td', '', 'Summe'); l.colSpan = 3;
+      const cmp = el('td', 'note'); if (st) { const d = r2(sum - st.wert); cmp.textContent = `Kontostand ${usd.format(st.wert)} · Abgleich ${usdS.format(d)}`; if (Math.abs(d) > 20) cmp.className = 'note warn'; }
+      tr.append(l, el('td', 'num', usd.format(sum)), el('td'), el('td'), cmp, el('td')); kb.append(tr);
+    }
+
+    // Perps
+    $('p-empty').hidden = perps.length > 0; $('p-wrap').hidden = !perps.length;
+    $('p-body').replaceChildren(...perps.sort((x, y) => (x.upnl || 0) - (y.upnl || 0)).map((b) => {
+      const tr = el('tr'), act = el('td');
+      act.append(delBtn(() => { saveB((arr) => arr.filter((x) => x.id !== b.id)); render(); }));
+      tr.append(el('td', '', b.asset), el('td', '', kName(s, b.konto)), editCell(b, 'menge', true), editCell(b, 'wert'), editCell(b, 'upnl'), editCell(b, 'funding'), el('td', 'note', b.notiz || ''), act);
+      return tr;
+    }));
+  }
+
+  const syncTyp = () => { const p = $('f-typ').value === 'Perp'; $('f-einstand-w').hidden = p; $('f-upnl-w').hidden = !p; $('f-funding-w').hidden = !p; $('f-wert-l').textContent = p ? 'Notional USD' : 'Wert USD'; };
+  $('f-typ').addEventListener('change', syncTyp);
+  $('f-datum').value = today(); $('c-datum').value = today();
+  const msg = (id, t, ok) => { $(id).textContent = t; $(id).className = 'msg ' + (ok ? 'good' : 'bad'); };
+
+  $('form').addEventListener('submit', (e) => {
+    e.preventDefault();
+    if (!load()) return msg('f-msg', 'Keine Daten gefunden. Öffne zuerst den P/L-Tracker.');
+    const typ = $('f-typ').value, wert = num($('f-wert').value), asset = $('f-asset').value.trim(), datum = $('f-datum').value;
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(datum) || !asset || wert === null) return msg('f-msg', 'Bitte Datum, Asset und Wert angeben.');
+    const b = { id: uid(), datum, konto: $('f-konto').value, typ, asset, menge: num($('f-menge').value), wert: r2(wert), einstand: typ === 'Perp' ? null : num($('f-einstand').value), upnl: typ === 'Perp' ? num($('f-upnl').value) : null, funding: typ === 'Perp' ? num($('f-funding').value) : null, notiz: $('f-notiz').value.trim() };
+    msg('f-msg', saveB((arr) => arr.concat(b)) ? 'Gespeichert.' : 'Nicht gespeichert.', true);
+    ['f-asset', 'f-menge', 'f-wert', 'f-einstand', 'f-upnl', 'f-funding', 'f-notiz'].forEach((id) => { $(id).value = ''; });
+    sel = datum; render();
+  });
+
+  $('copy').addEventListener('click', () => {
+    const ziel = $('c-datum').value;
+    if (!sel) return msg('c-msg', 'Es gibt noch keinen Stichtag zum Kopieren.');
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(ziel) || ziel === sel) return msg('c-msg', 'Bitte ein anderes Datum wählen.');
+    const s = load(); if ((s.bestaende || []).some((b) => b.datum === ziel)) return msg('c-msg', `Zum ${day(ziel)} gibt es schon Bestände.`);
+    const src = sel;
+    saveB((arr) => arr.concat(arr.filter((b) => b.datum === src).map((b) => ({ ...b, id: uid(), datum: ziel }))));
+    sel = ziel; msg('c-msg', `Kopiert. Jetzt Werte zum ${day(ziel)} anpassen.`, true); render();
+  });
+  $('datum').addEventListener('change', () => { sel = $('datum').value; render(); });
+  window.addEventListener('storage', (e) => { if (e.key === KEY) render(); });
+  syncTyp(); render();
+})();
+</script>
+</body>
+</html>
