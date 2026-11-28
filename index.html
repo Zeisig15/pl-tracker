@@ -120,6 +120,7 @@
         <label class="wide" id="f-ziel-wrap" hidden><span>Nach Konto</span><select id="f-ziel" class="konto-select"></select></label>
         <label><span>Betrag (USD)</span><input type="number" id="f-betrag" step="0.01" min="0.01" inputmode="decimal" required></label>
         <label id="f-eur-wrap"><span>Betrag (EUR, optional)</span><input type="number" id="f-eur" step="0.01" min="0" inputmode="decimal"></label>
+        <label id="f-air-wrap" hidden style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="f-air" style="width:auto"><span>Airdrop (ohne Kaufpreis)</span></label>
         <label class="wide"><span>Notiz (optional)</span><input type="text" id="f-notiz" maxlength="200"></label>
       </div>
       <div class="actions"><button class="btn" type="submit">Buchung speichern</button><p class="msg" id="f-msg"></p></div>
@@ -288,6 +289,10 @@
     box.append(kpiCard('Gesamt', 'USD', last, [
       ['Seit letztem Stichtag', last && prev ? usdS.format(r2(last.pl - prev.pl)) : '—', last && prev ? sign(last.pl - prev.pl) : ''],
       ['Stichtag', last ? day(last.datum) : '—'],
+      ...(() => {
+        const air = r2(state.flows.filter((f) => f.art === 'Altbestand' && f.airdrop && f.datum <= d).reduce((a, f) => a + f.betrag, 0));
+        return air && last ? [['davon Airdrop (als Kapital)', usd.format(air)], ['P/L inkl. Airdrop-Ertrag', usdS.format(r2(last.pl + air)), sign(last.pl + air)]] : [];
+      })(),
     ]));
     box.append(kpiEur(eurInfo, ne));
     for (const w of wallets()) {
@@ -430,7 +435,7 @@
       const tr = el('tr'), act = el('td');
       act.append(delBtn(() => { state.flows = state.flows.filter((x) => x.id !== r.id); save(); render(); }));
       const amt = r.art === 'Umbuchung' ? usd.format(r.betrag) : usdS.format(sgn(r) * r.betrag);
-      tr.append(el('td', '', day(r.datum)), el('td', '', r.art), el('td', '', r.art === 'Umbuchung' ? `${kName(r.konto)} → ${kName(r.ziel)}` : kName(r.konto)),
+      tr.append(el('td', '', day(r.datum)), el('td', '', r.art + (r.airdrop ? ' (Airdrop)' : '')), el('td', '', r.art === 'Umbuchung' ? `${kName(r.konto)} → ${kName(r.ziel)}` : kName(r.konto)),
         el('td', 'num', amt), el('td', 'num', extern(r) && r.eur !== null && r.eur !== undefined ? eurS.format(sgn(r) * r.eur) : '—'), el('td', 'note', r.notiz || ''), act);
       return tr;
     }));
@@ -473,7 +478,7 @@
     render();
   });
 
-  const syncArt = () => { const u = $('f-art').value === 'Umbuchung'; $('f-ziel-wrap').hidden = !u; $('f-eur-wrap').hidden = u; $('f-konto-l').textContent = u ? 'Von Konto' : 'Konto'; };
+  const syncArt = () => { const u = $('f-art').value === 'Umbuchung'; $('f-ziel-wrap').hidden = !u; $('f-eur-wrap').hidden = u; $('f-air-wrap').hidden = $('f-art').value !== 'Altbestand'; $('f-konto-l').textContent = u ? 'Von Konto' : 'Konto'; };
   $('f-art').addEventListener('change', syncArt);
   $('form-flow').addEventListener('submit', (e) => {
     e.preventDefault();
@@ -481,6 +486,7 @@
     if (!okDate(datum) || !(betrag > 0) || !konto(k)) return msg('f-msg', 'Bitte Datum, Konto und einen Betrag über 0 eingeben.');
     if (art === 'Umbuchung' && (!konto(ziel) || ziel === k)) return msg('f-msg', 'Bei einer Umbuchung müssen Von- und Nach-Konto verschieden sein.');
     const entry = { id: uid(), datum, art, konto: k, betrag: r2(betrag), notiz: $('f-notiz').value.trim() };
+    if (art === 'Altbestand' && $('f-air').checked) entry.airdrop = true;
     if (art === 'Umbuchung') entry.ziel = ziel; else entry.eur = numOrNull($('f-eur').value);
     state.flows.push(entry);
     msg('f-msg', save() ? 'Gespeichert.' : failSave, true);
@@ -557,9 +563,16 @@
     for (const f of arr(add.flows)) {
       if (!okRow(f) || !(+f.betrag > 0) || !['Einzahlung', 'Auszahlung', 'Altbestand', 'Umbuchung'].includes(f.art)) continue;
       if (f.art === 'Umbuchung' && !known.has(f.ziel)) { fehlt.add(f.ziel); continue; }
-      if (have.has(sig(f))) { n.doppelt++; continue; }
+      if (have.has(sig(f))) {
+        const ex = out.flows.find((x) => sig(x) === sig(f));
+        if (ex && (f.airdrop !== undefined && !!f.airdrop !== !!ex.airdrop || (f.notiz && f.notiz !== ex.notiz))) {
+          out.flows = out.flows.map((x) => (x === ex ? { ...x, airdrop: !!f.airdrop || undefined, notiz: f.notiz ? String(f.notiz) : x.notiz } : x)); n.aktualisiert = (n.aktualisiert || 0) + 1;
+        } else n.doppelt++;
+        continue;
+      }
       const e = { id: f.id || uid(), datum: f.datum, art: f.art, konto: f.konto, betrag: r2(+f.betrag), notiz: String(f.notiz || '') };
       if (f.art === 'Umbuchung') e.ziel = f.ziel; else e.eur = numOrNull(f.eur);
+      if (f.art === 'Altbestand' && f.airdrop) e.airdrop = true;
       out.flows.push(e); have.add(sig(f)); n.flows++;
     }
     for (const b of arr(add.bots)) {
@@ -579,11 +592,11 @@
       const add = JSON.parse(await file.text());
       if (!add || typeof add !== 'object') throw new Error();
       const { out, n, fehlt } = mergeStichtag(state, add);
-      if (!n.staende && !n.bestaende && !n.flows && !n.konten && !n.bots && !n.botWerte) {
+      if (!n.staende && !n.bestaende && !n.flows && !n.konten && !n.bots && !n.botWerte && !n.aktualisiert) {
         msg('io-msg', fehlt.length ? `Nichts übernommen – unbekannte Konten: ${fehlt.join(', ')}` : 'Die Datei enthält nichts Neues.');
       } else {
         state = out; save(); render();
-        msg('io-msg', `Ergänzt: ${n.staende} Stände, ${n.bestaende} Bestandspositionen, ${n.flows} Buchungen${n.konten ? `, ${n.konten} Konten` : ''}${n.bots || n.botWerte ? `, ${n.bots} Bots, ${n.botWerte} Bot-Werte` : ''}${n.doppelt ? ` (${n.doppelt} Buchungen waren schon vorhanden)` : ''}${fehlt.length ? ` – übersprungen, unbekannte Konten: ${fehlt.join(', ')}` : ''}.`, !fehlt.length);
+        msg('io-msg', `Ergänzt: ${n.staende} Stände, ${n.bestaende} Bestandspositionen, ${n.flows} Buchungen${n.konten ? `, ${n.konten} Konten` : ''}${n.bots || n.botWerte ? `, ${n.bots} Bots, ${n.botWerte} Bot-Werte` : ''}${n.aktualisiert ? `, ${n.aktualisiert} Buchungen aktualisiert` : ''}${n.doppelt ? ` (${n.doppelt} Buchungen waren schon vorhanden)` : ''}${fehlt.length ? ` – übersprungen, unbekannte Konten: ${fehlt.join(', ')}` : ''}.`, !fehlt.length);
       }
     } catch { msg('io-msg', 'Die Datei ist keine gültige Stichtag-Datei.'); }
     e.target.value = '';
