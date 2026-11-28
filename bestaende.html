@@ -81,14 +81,19 @@
   </header>
 
   <section class="card">
-    <h2>Automatisch abrufen: Hyperliquid</h2>
-    <p class="hint">Liest Kontowert, Salden, Spot-Bestände (mit Einstand) und offene Positionen aller Hyperliquid-Börsen (auch xyz) direkt über die öffentliche Hyperliquid-Schnittstelle. Du brauchst keinen Login und keinen API-Key. Die Adresse wird nur in diesem Browser gespeichert und direkt an api.hyperliquid.xyz gesendet. Das Ergebnis ersetzt die Bestände dieses Kontos zum gewählten Datum und trägt den Kontostand auf der P/L-Seite ein.</p>
+    <h2>Automatisch abrufen</h2>
+    <p class="hint">Liest Kontowert, Salden, Spot-Bestände und offene Positionen direkt über die öffentlichen Schnittstellen von Hyperliquid, Lighter und Robinhood Lighter. Du brauchst keinen Login und keinen API-Key. Bei Lighter werden Main- und Subkonten zusammengefasst. Die Adresse wird nur in diesem Browser gespeichert und nur an die jeweilige Börse gesendet. Ein Abruf ersetzt die Bestände des Kontos zum gewählten Datum und trägt den Kontostand auf der P/L-Seite ein.</p>
     <div class="fields" style="margin-top:10px">
       <label style="grid-column: span 2"><span>Konto</span><select id="h-konto"></select></label>
+      <label><span>Quelle</span><select id="h-src"><option value="hl">Hyperliquid</option><option value="lt">Lighter</option><option value="rh">Robinhood Lighter</option><option value="">– keine –</option></select></label>
       <label class="wide"><span>Wallet-Adresse (0x…)</span><input type="text" id="h-addr" maxlength="42" spellcheck="false" autocomplete="off"></label>
       <label><span>Datum</span><input type="date" id="h-datum"></label>
     </div>
-    <div class="actions" style="margin-top:10px"><button class="btn" type="button" id="h-go">Jetzt abrufen</button><p class="msg" id="h-msg"></p></div>
+    <div class="actions" style="margin-top:10px">
+      <button class="btn" type="button" id="h-go">Dieses Konto abrufen</button>
+      <button class="btn2" type="button" id="h-all">Alle eingerichteten Konten abrufen</button>
+      <p class="msg" id="h-msg"></p>
+    </div>
   </section>
 
   <section class="grid4" id="kpis"></section>
@@ -356,36 +361,115 @@
     return { kontowert: r2(kontowert), pnlAll, upnl: r2(upnl), funding: r2(funding), rows };
   }
 
+  // ---- Lighter / Robinhood Lighter (öffentliche REST-API, nur lesend) ----
+  const LIGHTER = { lt: 'https://mainnet.zklighter.elliot.ai/api/v1', rh: 'https://api.rh.lighter.xyz/api/v1' };
+  const SRC_NAME = { hl: 'Hyperliquid', lt: 'Lighter', rh: 'Robinhood Lighter' };
+  const lget = async (base, path) => {
+    const r = await fetch(base + path);
+    if (!r.ok) throw new Error(`Lighter antwortet mit HTTP ${r.status}`);
+    const d = await r.json(); if (d.code && d.code !== 200) throw new Error(d.message || `Lighter-Fehler ${d.code}`);
+    return d;
+  };
+  async function fetchLighter(src, addr) {
+    const base = LIGHTER[src];
+    const [acc, ad] = await Promise.all([lget(base, `/accountsByL1Address?l1_address=${addr}`), lget(base, '/assetDetails')]);
+    const subs = (acc.sub_accounts || []).slice().sort((a, b) => a.account_type - b.account_type || a.index - b.index);
+    if (!subs.length) throw new Error('Kein Lighter-Konto zu dieser Adresse gefunden.');
+    const info = new Map(ad.asset_details.map((x) => [x.asset_id, x]));
+    const details = await Promise.all(subs.map((a) => lget(base, `/account?by=index&value=${a.index}`)));
+    const rows = []; let kontowert = 0, upnl = 0, funding = 0, n = 0;
+    details.forEach((d, i) => {
+      const a = d.accounts[0], label = a.account_type === 0 ? 'Main' : `Sub ${++n} (…${String(a.index).slice(-4)})`;
+      const tav = +a.total_asset_value; let saldo = tav, stable = 'USDC', spotSum = 0; const subRows = [];
+      for (const x of a.assets || []) {
+        const raw = +x.balance + +x.margin_balance;
+        if (STABLE.includes(x.symbol.toUpperCase())) { saldo += +x.balance; if (+x.margin_balance || +x.balance) stable = x.symbol; continue; }
+        if (!raw) continue;
+        const det = info.get(x.asset_id), mult = det ? +det.multiplier || 1 : 1, p = det ? +det.index_price : null, menge = raw * mult;
+        const wert = p === null ? 0 : r2(menge * p); spotSum += wert;
+        subRows.push({ typ: 'Spot', asset: x.symbol, menge: +menge.toFixed(8), wert, einstand: null, upnl: null, funding: null, notiz: p === null ? `${label}, kein Kurs gefunden` : label });
+      }
+      for (const q of a.positions || []) {
+        const sz = +q.position; if (!sz) continue;
+        const f = +(q.total_funding_paid_out || 0), lev = +q.initial_margin_fraction ? Math.round(100 / +q.initial_margin_fraction) : null;
+        upnl += +q.unrealized_pnl; funding += f;
+        subRows.push({ typ: 'Perp', asset: q.symbol, menge: q.sign < 0 ? -sz : sz, wert: r2(+q.position_value), einstand: null, upnl: r2(+q.unrealized_pnl), funding: r2(f), notiz: `${label}${lev ? ', ' + lev + 'x' : ''}` });
+      }
+      if (Math.abs(saldo) < 0.01 && !subRows.length) return; // leeres Konto überspringen
+      rows.push({ typ: 'Saldo', asset: stable, menge: r2(saldo), wert: r2(saldo), einstand: null, upnl: null, funding: null, notiz: `${label}, inkl. uPnL` }, ...subRows);
+      kontowert += saldo + spotSum;
+    });
+    return { kontowert: r2(kontowert), pnlAll: null, upnl: r2(upnl), funding: r2(funding), rows };
+  }
+
+  // Einstand aus früheren Ständen übernehmen, wenn Konto, Asset und Menge gleich geblieben sind
+  function carryEinstand(s, konto, datum, rows) {
+    const prev = s.bestaende.filter((b) => b.konto === konto && b.typ === 'Spot' && b.datum < datum && b.einstand !== null && b.einstand !== undefined).sort((a, b) => (a.datum < b.datum ? 1 : -1));
+    for (const r of rows) {
+      if (r.typ !== 'Spot' || r.einstand !== null) continue;
+      const m = prev.find((b) => b.asset.toUpperCase() === r.asset.toUpperCase() && Math.abs((b.menge || 0) - r.menge) <= Math.max(1e-6, Math.abs(r.menge) * 1e-4));
+      if (m) r.einstand = m.einstand;
+    }
+  }
+
   const okAddr = (a) => /^0x[0-9a-fA-F]{40}$/.test(a);
+  const apiOf = (k) => (k.api ? k.api : k.hl ? { src: 'hl', addr: k.hl } : null);
+  const guessSrc = (k) => (/hyperliquid/i.test(k.name) ? 'hl' : /robinhood/i.test(k.name) ? 'rh' : /lighter/i.test(k.name) ? 'lt' : '');
   function fillHl() {
     const s = load(); const ks = s ? s.konten : [];
     const cur = $('h-konto').value;
-    $('h-konto').replaceChildren(...ks.map((k) => { const o = el('option', '', `${k.wallet} · ${k.name}`); o.value = k.id; return o; }));
-    const pre = ks.find((k) => k.id === cur) || ks.find((k) => k.hl) || ks.find((k) => /hyperliquid/i.test(k.name));
-    if (pre) { $('h-konto').value = pre.id; $('h-addr').value = pre.hl || ''; }
+    $('h-konto').replaceChildren(...ks.map((k) => { const a = apiOf(k); const o = el('option', '', `${k.wallet} · ${k.name}${a ? ' ✓' : ''}`); o.value = k.id; return o; }));
+    const pre = ks.find((k) => k.id === cur) || ks.find((k) => apiOf(k)) || ks[0];
+    if (pre) { $('h-konto').value = pre.id; showKonto(); }
   }
-  $('h-konto').addEventListener('change', () => { const s = load(); const k = s && s.konten.find((x) => x.id === $('h-konto').value); $('h-addr').value = (k && k.hl) || ''; });
+  function showKonto() {
+    const s = load(); const k = s && s.konten.find((x) => x.id === $('h-konto').value); if (!k) return;
+    const a = apiOf(k); $('h-src').value = a ? a.src : guessSrc(k); $('h-addr').value = a ? a.addr : '';
+  }
+  $('h-konto').addEventListener('change', showKonto);
   $('h-datum').value = today();
+
+  async function abrufen(konto, src, addr, datum) {
+    const r = src === 'hl' ? await fetchHyperliquid(addr) : await fetchLighter(src, addr);
+    const ok = saveAll((s) => {
+      carryEinstand(s, konto, datum, r.rows);
+      s.konten = s.konten.map((k) => { if (k.id !== konto) return k; const { hl: _old, ...rest } = k; return { ...rest, api: { src, addr } }; });
+      s.bestaende = s.bestaende.filter((b) => !(b.datum === datum && b.konto === konto)).concat(r.rows.map((x) => ({ id: uid(), datum, konto, ...x })));
+      const old = s.staende.find((x) => x.datum === datum && x.konto === konto);
+      s.staende = s.staende.filter((x) => x !== old).concat({ id: old ? old.id : uid(), datum, konto, wert: r.kontowert, upnl: r.upnl, fees: null, funding: r.funding, notiz: `automatisch (${SRC_NAME[src]})` });
+    });
+    if (!ok) throw new Error('Speichern im Browser fehlgeschlagen.');
+    return r;
+  }
+  const busy = (on) => { $('h-go').disabled = on; $('h-all').disabled = on; };
+
   $('h-go').addEventListener('click', async () => {
-    const addr = $('h-addr').value.trim(), konto = $('h-konto').value, datum = $('h-datum').value;
+    const addr = $('h-addr').value.trim(), konto = $('h-konto').value, src = $('h-src').value, datum = $('h-datum').value;
     if (!load()) return msg('h-msg', 'Keine Daten gefunden. Öffne zuerst den P/L-Tracker.');
+    if (!src) return msg('h-msg', 'Bitte eine Quelle wählen.');
     if (!okAddr(addr)) return msg('h-msg', 'Bitte eine gültige 0x-Adresse eingeben (42 Zeichen).');
     if (!/^\d{4}-\d{2}-\d{2}$/.test(datum)) return msg('h-msg', 'Bitte ein Datum wählen.');
-    const btn = $('h-go'); btn.disabled = true; msg('h-msg', 'Rufe Hyperliquid ab …', true);
+    busy(true); msg('h-msg', `Rufe ${SRC_NAME[src]} ab …`, true);
     try {
-      const r = await fetchHyperliquid(addr);
-      const ok = saveAll((s) => {
-        s.konten = s.konten.map((k) => (k.id === konto ? { ...k, hl: addr } : k));
-        s.bestaende = s.bestaende.filter((b) => !(b.datum === datum && b.konto === konto)).concat(r.rows.map((x) => ({ id: uid(), datum, konto, ...x })));
-        const old = s.staende.find((x) => x.datum === datum && x.konto === konto);
-        s.staende = s.staende.filter((x) => x !== old).concat({ id: old ? old.id : uid(), datum, konto, wert: r.kontowert, upnl: r.upnl, fees: null, funding: r.funding, notiz: 'automatisch (Hyperliquid)' });
-      });
-      if (!ok) throw new Error('Speichern im Browser fehlgeschlagen.');
-      sel = datum;
-      msg('h-msg', `Kontowert ${usd.format(r.kontowert)} · ${r.rows.length - 1} Positionen übernommen · Hyperliquids eigener All-time-PnL: ${r.pnlAll === null ? '—' : usdS.format(r.pnlAll)}`, true);
-      render();
+      const r = await abrufen(konto, src, addr, datum); sel = datum;
+      msg('h-msg', `Kontowert ${usd.format(r.kontowert)} · ${r.rows.length} Zeilen übernommen${r.pnlAll === null ? '' : ` · ${SRC_NAME[src]}s eigener All-time-PnL: ${usdS.format(r.pnlAll)}`}`, true);
+      fillHl(); render();
     } catch (e) { msg('h-msg', 'Abruf fehlgeschlagen: ' + (e.message || e)); }
-    finally { btn.disabled = false; }
+    finally { busy(false); }
+  });
+
+  $('h-all').addEventListener('click', async () => {
+    const s = load(); if (!s) return msg('h-msg', 'Keine Daten gefunden. Öffne zuerst den P/L-Tracker.');
+    const datum = $('h-datum').value; if (!/^\d{4}-\d{2}-\d{2}$/.test(datum)) return msg('h-msg', 'Bitte ein Datum wählen.');
+    const ks = s.konten.filter((k) => apiOf(k)); if (!ks.length) return msg('h-msg', 'Noch kein Konto eingerichtet. Erst ein Konto einzeln abrufen.');
+    busy(true); const out = [];
+    for (const k of ks) {
+      const a = apiOf(k); msg('h-msg', `Rufe ${k.wallet} · ${k.name} ab …`, true);
+      try { const r = await abrufen(k.id, a.src, a.addr, datum); out.push(`${k.name}: ${usd.format(r.kontowert)}`); }
+      catch (e) { out.push(`${k.name}: Fehler (${e.message || e})`); }
+    }
+    sel = datum; busy(false); fillHl(); render();
+    msg('h-msg', out.join(' · '), !out.some((x) => x.includes('Fehler')));
   });
 
   fillHl(); syncTyp(); render();
