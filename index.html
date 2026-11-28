@@ -3,41 +3,39 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Rabby & Phantom P/L</title>
+<title>DeFi P/L-Tracker</title>
 <style>
   :root {
     --bg: #f6f7f9; --panel: #ffffff; --fg: #1b1f27; --muted: #5f6775; --line: #dde1e7;
-    --good: #12805c; --bad: #c2362f; --c0: #3b6fd8; --c1: #9a4fd1; --grid: #e7eaef;
+    --good: #12805c; --bad: #c2362f; --c0: #3b6fd8; --grid: #e7eaef; --warn: #9a6400;
     color-scheme: light;
   }
   @media (prefers-color-scheme: dark) {
     :root { --bg: #12151b; --panel: #1a1e26; --fg: #e8ebf0; --muted: #9aa3b2; --line: #2c323d;
-      --good: #3ccf91; --bad: #f2716a; --c0: #6f9bf0; --c1: #c08ae8; --grid: #252a33; color-scheme: dark; }
+      --good: #3ccf91; --bad: #f2716a; --c0: #6f9bf0; --grid: #252a33; --warn: #e0b050; color-scheme: dark; }
   }
   * { box-sizing: border-box; }
   body { margin: 0; background: var(--bg); color: var(--fg); font: 14px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
-  .wrap { max-width: 1100px; margin: 0 auto; padding: 24px 16px 48px; display: grid; gap: 20px; }
+  .wrap { max-width: 1150px; margin: 0 auto; padding: 24px 16px 48px; display: grid; gap: 20px; }
   h1 { margin: 0; font-size: 28px; font-weight: 600; }
   h2 { margin: 0; font-size: 16px; font-weight: 600; }
-  .lede { margin: 6px 0 0; color: var(--muted); max-width: 65ch; }
+  .lede { margin: 6px 0 0; color: var(--muted); max-width: 75ch; }
   .lede b { color: var(--fg); }
   .card { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 18px; min-width: 0; }
-  .grid3 { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 14px; }
-  .grid2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 14px; }
+  .grid4 { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 14px; }
+  .grid2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 14px; }
   .label { font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
   .head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
   .big { font-size: 28px; font-weight: 600; font-variant-numeric: tabular-nums; margin: 6px 0 2px; }
   .pct { font-weight: 600; font-variant-numeric: tabular-nums; }
   dl { display: grid; grid-template-columns: auto 1fr; gap: 2px 12px; margin: 10px 0 0; font-size: 13px; }
   dt { color: var(--muted); } dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; }
-  .good { color: var(--good); } .bad { color: var(--bad); }
+  .good { color: var(--good); } .bad { color: var(--bad); } .warn { color: var(--warn); }
   .bar { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 12px; }
-  .legend { display: flex; gap: 14px; font-size: 13px; color: var(--muted); }
-  .legend i { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 6px; }
   .seg { display: inline-flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
   .seg button { font: inherit; font-size: 13px; padding: 4px 12px; border: 0; background: transparent; color: var(--muted); cursor: pointer; }
   .seg button[aria-pressed="true"] { background: var(--bg); color: var(--fg); font-weight: 600; }
-  .chart { position: relative; min-height: 280px; }
+  .chart { position: relative; min-height: 260px; }
   .chart svg { display: block; width: 100%; height: auto; }
   .chart text { fill: var(--muted); font-size: 12px; }
   .tip { position: absolute; pointer-events: none; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; font-size: 12px; white-space: nowrap; box-shadow: 0 4px 14px rgba(0,0,0,.15); }
@@ -57,11 +55,13 @@
   table { width: 100%; border-collapse: collapse; font-size: 13px; font-variant-numeric: tabular-nums; }
   th, td { padding: 6px 8px; border-bottom: 1px solid var(--line); text-align: left; white-space: nowrap; }
   th { color: var(--muted); font-weight: 600; }
+  tr.grp td { font-weight: 600; background: var(--bg); }
   .num { text-align: right; }
   td.note { white-space: normal; min-width: 140px; color: var(--muted); }
   .del { font: inherit; font-size: 12px; border: 1px solid var(--line); background: transparent; color: var(--muted); border-radius: 6px; padding: 2px 8px; cursor: pointer; }
   .del.armed { border-color: var(--bad); color: var(--bad); }
   .empty { color: var(--muted); margin: 8px 0 0; }
+  .notes { margin: 0; padding-left: 18px; font-size: 13px; }
   button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px solid var(--c0); outline-offset: 1px; }
   details summary { cursor: pointer; color: var(--muted); }
   [hidden] { display: none !important; }
@@ -70,16 +70,22 @@
 <body>
 <div class="wrap">
   <header>
-    <h1>Rabby &amp; Phantom P/L</h1>
+    <h1>DeFi P/L-Tracker</h1>
     <p class="lede" id="lede"></p>
   </header>
 
-  <section class="grid3" id="kpis"></section>
+  <section class="grid4" id="kpis"></section>
+  <ul class="notes warn" id="warnings" hidden></ul>
+
+  <section class="card">
+    <h2>Konten</h2>
+    <p class="hint">P/L je Konto = letzter Stand − netto zugeflossenes Geld (Einzahlungen und Umbuchungen hinein, minus Auszahlungen und Umbuchungen hinaus).</p>
+    <div class="scroll"><table><thead><tr><th>Konto</th><th>Stand vom</th><th class="num">Wert</th><th class="num">Netto zugeflossen</th><th class="num">P/L</th><th class="num">P/L %</th><th class="num">uPnL</th><th class="num">Fees</th><th class="num">Funding</th></tr></thead><tbody id="k-body"></tbody></table></div>
+  </section>
 
   <section class="card">
     <div class="bar">
-      <h2>Entwicklung</h2>
-      <div class="legend"><span><i style="background:var(--c0)"></i>Rabby</span><span><i style="background:var(--c1)"></i>Phantom</span></div>
+      <h2>Entwicklung gesamt</h2>
       <div class="seg" role="group" aria-label="Kennzahl">
         <button type="button" data-mode="pl" aria-pressed="true">P/L</button>
         <button type="button" data-mode="wert" aria-pressed="false">Portfoliowert</button>
@@ -91,23 +97,28 @@
   <section class="grid2">
     <form class="card" id="form-stand" autocomplete="off">
       <h2>Stand erfassen</h2>
-      <p class="hint">Gesamtwert der Wallet in USD: Token, LP-Positionen und zugehörige DEX-Konten (Hyperliquid, Lighter, Lighter auf Robinhood Chain).</p>
+      <p class="hint">Kontowert in USD, direkt vom Exchange abgelesen: Perp-Saldo inkl. uPnL <b>plus Spot-Bestände</b>, Main- und Subkonten zusammen. Nicht die „Equity“ aus PerpPilot – dort fehlen Spot und manche Konten. uPnL, Fees und Funding sind optional und nur zur Info.</p>
       <div class="fields">
         <label><span>Datum</span><input type="date" id="s-datum" required></label>
-        <label><span>Wallet</span><select id="s-wallet"><option>Rabby</option><option>Phantom</option></select></label>
+        <label class="wide"><span>Konto</span><select id="s-konto" class="konto-select"></select></label>
         <label><span>Wert (USD)</span><input type="number" id="s-wert" step="0.01" min="0" inputmode="decimal" required></label>
+        <label><span>uPnL (USD)</span><input type="number" id="s-upnl" step="0.01" inputmode="decimal"></label>
+        <label><span>Fees (USD)</span><input type="number" id="s-fees" step="0.01" inputmode="decimal"></label>
+        <label><span>Funding (USD)</span><input type="number" id="s-funding" step="0.01" inputmode="decimal"></label>
         <label class="wide"><span>Notiz (optional)</span><input type="text" id="s-notiz" maxlength="200"></label>
       </div>
       <div class="actions"><button class="btn" type="submit">Stand speichern</button><p class="msg" id="s-msg"></p></div>
     </form>
     <form class="card" id="form-flow" autocomplete="off">
-      <h2>Ein- oder Auszahlung erfassen</h2>
-      <p class="hint">Kapital, das du von außen in die Wallet gebracht oder herausgenommen hast. Verschiebungen zwischen Wallet und DEX-Konto zählen nicht.</p>
+      <h2>Buchung erfassen</h2>
+      <p class="hint"><b>Einzahlung/Auszahlung</b>: Geld von außen (z. B. Börse) herein oder hinaus – zählt als Kapital. <b>Altbestand eingebracht</b>: Coins, die du schon vorher hattest, zum Wert am Tag der Einbringung – zählt ebenfalls als Kapital. <b>Umbuchung</b>: zwischen deinen eigenen Konten (z. B. Wallets → Lighter) – ändert den Gesamt-P/L nicht.</p>
       <div class="fields">
         <label><span>Datum</span><input type="date" id="f-datum" required></label>
-        <label><span>Wallet</span><select id="f-wallet"><option>Rabby</option><option>Phantom</option></select></label>
-        <label><span>Art</span><select id="f-art"><option>Einzahlung</option><option>Auszahlung</option></select></label>
+        <label><span>Art</span><select id="f-art"><option>Einzahlung</option><option>Auszahlung</option><option value="Altbestand">Altbestand eingebracht</option><option>Umbuchung</option></select></label>
+        <label class="wide"><span id="f-konto-l">Konto</span><select id="f-konto" class="konto-select"></select></label>
+        <label class="wide" id="f-ziel-wrap" hidden><span>Nach Konto</span><select id="f-ziel" class="konto-select"></select></label>
         <label><span>Betrag (USD)</span><input type="number" id="f-betrag" step="0.01" min="0.01" inputmode="decimal" required></label>
+        <label id="f-eur-wrap"><span>Betrag (EUR, optional)</span><input type="number" id="f-eur" step="0.01" min="0" inputmode="decimal"></label>
         <label class="wide"><span>Notiz (optional)</span><input type="text" id="f-notiz" maxlength="200"></label>
       </div>
       <div class="actions"><button class="btn" type="submit">Buchung speichern</button><p class="msg" id="f-msg"></p></div>
@@ -116,43 +127,75 @@
 
   <section class="card">
     <h2>Verlauf der Stände</h2>
-    <p class="empty" id="v-empty">Noch keine Stände. Der erste Eintrag oben erscheint hier.</p>
-    <div class="scroll" id="v-wrap"><table><thead><tr><th>Datum</th><th>Wallet</th><th class="num">Wert</th><th class="num">Netto eingezahlt</th><th class="num">P/L</th><th class="num">P/L %</th><th>Notiz</th><th></th></tr></thead><tbody id="v-body"></tbody></table></div>
+    <p class="empty" id="v-empty">Noch keine Stände.</p>
+    <div class="scroll" id="v-wrap"><table><thead><tr><th>Datum</th><th>Konto</th><th class="num">Wert</th><th class="num">Netto zugeflossen</th><th class="num">P/L</th><th class="num">uPnL</th><th class="num">Fees</th><th class="num">Funding</th><th>Notiz</th><th></th></tr></thead><tbody id="v-body"></tbody></table></div>
   </section>
 
   <section class="card">
-    <h2>Ein- und Auszahlungen</h2>
+    <h2>Buchungen</h2>
     <p class="empty" id="b-empty">Noch keine Buchungen. Ohne sie zählt der ganze Wert als Gewinn.</p>
-    <div class="scroll" id="b-wrap"><table><thead><tr><th>Datum</th><th>Wallet</th><th>Art</th><th class="num">Betrag</th><th>Notiz</th><th></th></tr></thead><tbody id="b-body"></tbody></table></div>
+    <div class="scroll" id="b-wrap"><table><thead><tr><th>Datum</th><th>Art</th><th>Konto</th><th class="num">USD</th><th class="num">EUR</th><th>Notiz</th><th></th></tr></thead><tbody id="b-body"></tbody></table></div>
   </section>
 
-  <section class="card">
-    <h2>Daten sichern</h2>
-    <p class="hint">Die Einträge liegen nur in diesem Browser auf diesem Gerät. Exportiere regelmäßig eine Sicherung, z. B. nach <code>web3-universe/auswertungen/</code>.</p>
-    <div class="actions" style="margin-top:10px">
-      <button class="btn2" type="button" id="exp-json">Sicherung exportieren (JSON)</button>
-      <button class="btn2" type="button" id="exp-csv">Verlauf als CSV</button>
-      <label class="btn2" style="display:inline-block">Sicherung importieren<input type="file" id="imp" accept=".json,application/json" hidden></label>
-      <p class="msg" id="io-msg"></p>
+  <section class="grid2">
+    <div class="card">
+      <h2>Konten verwalten</h2>
+      <div class="scroll"><table><tbody id="kv-body"></tbody></table></div>
+      <form id="form-konto" autocomplete="off" style="margin-top:12px">
+        <div class="fields">
+          <label><span>Wallet</span><input type="text" id="k-wallet" list="wallet-list" maxlength="40" required></label>
+          <label><span>Kontoname</span><input type="text" id="k-name" maxlength="40" required></label>
+        </div>
+        <datalist id="wallet-list"></datalist>
+        <div class="actions"><button class="btn2" type="submit">Konto hinzufügen</button><p class="msg" id="k-msg"></p></div>
+      </form>
+    </div>
+    <div class="card">
+      <h2>EUR-Umrechnung</h2>
+      <p class="hint">Aktueller Kurs für den P/L in Euro. Er wird gegen die EUR-Beträge deiner Ein- und Auszahlungen gerechnet und enthält damit den Wechselkurseffekt.</p>
+      <div class="fields" style="margin-top:10px">
+        <label><span>1 € = … $</span><input type="number" id="kurs" step="0.0001" min="0.1" inputmode="decimal"></label>
+      </div>
+      <h2 style="margin-top:20px">Daten sichern</h2>
+      <p class="hint">Die Einträge liegen nur in diesem Browser auf diesem Gerät. Exportiere regelmäßig eine Sicherung, z. B. nach <code>web3-universe/auswertungen/</code>.</p>
+      <div class="actions" style="margin-top:10px">
+        <button class="btn2" type="button" id="exp-json">Sicherung exportieren (JSON)</button>
+        <button class="btn2" type="button" id="exp-csv">Verlauf als CSV</button>
+        <label class="btn2" style="display:inline-block">Sicherung importieren<input type="file" id="imp" accept=".json,application/json" hidden></label>
+        <p class="msg" id="io-msg"></p>
+      </div>
     </div>
   </section>
 
   <details>
     <summary>So wird gerechnet</summary>
-    <p><b>P/L</b> = Portfoliowert − netto eingezahltes Kapital (Einzahlungen − Auszahlungen dieser Wallet bis einschließlich zum Datum des Stands).</p>
-    <p><b>P/L %</b> = P/L ÷ netto eingezahltes Kapital. <b>Seit letztem Stand</b> = Änderung des P/L gegenüber dem vorherigen Stand derselben Wallet. Gesamt addiert den jeweils letzten Stand beider Wallets.</p>
+    <p><b>Gesamt-P/L</b> = Summe der jeweils letzten Stände aller Konten − netto eingebrachtes Kapital (Einzahlungen + Altbestände − Auszahlungen; Umbuchungen heben sich auf).</p>
+    <p><b>P/L in EUR</b> = Gesamtwert ÷ aktueller Kurs − netto eingezahlte Euro. Nur verfügbar, wenn jede Ein-/Auszahlung einen EUR-Betrag hat.</p>
+    <p><b>Wallet-Summen</b> fassen alle Konten einer Wallet zusammen; Umbuchungen innerhalb der Wallet heben sich auf. Für ein korrektes Ergebnis sollte jedes Konto einen Stand zum selben Stichtag haben.</p>
   </details>
 </div>
 
 <script>
 (() => {
-  const KEY = 'web3u-pl-tracker-v1';
-  const WALLETS = ['Rabby', 'Phantom'];
-  const COLORS = ['var(--c0)', 'var(--c1)'];
+  const KEY = 'web3u-pl-tracker-v2', OLD = 'web3u-pl-tracker-v1';
+  const DEFAULT_KONTEN = [
+    { id: 'wallets', wallet: 'Wallets', name: 'Rabby W1 + W2 + Phantom' },
+    { id: 'w1-rhl', wallet: 'Rabby W1', name: 'Robinhood Lighter' },
+    { id: 'w2-hl', wallet: 'Rabby W2', name: 'Hyperliquid' },
+    { id: 'w2-lt', wallet: 'Rabby W2', name: 'Lighter' },
+    { id: 'w2-rhl', wallet: 'Rabby W2', name: 'Robinhood Lighter' },
+    { id: 'w2-ext', wallet: 'Rabby W2', name: 'Extended' },
+  ];
+  const EXTERN = ['Einzahlung', 'Auszahlung', 'Altbestand'];
   const usd = new Intl.NumberFormat('de-DE', { style: 'currency', currency: 'USD' });
   const usdS = new Intl.NumberFormat('de-DE', { style: 'currency', currency: 'USD', signDisplay: 'exceptZero' });
+  const eur = new Intl.NumberFormat('de-DE', { style: 'currency', currency: 'EUR' });
+  const eurS = new Intl.NumberFormat('de-DE', { style: 'currency', currency: 'EUR', signDisplay: 'exceptZero' });
   const pctF = new Intl.NumberFormat('de-DE', { minimumFractionDigits: 1, maximumFractionDigits: 1, signDisplay: 'exceptZero' });
   const r2 = (x) => Math.round(x * 100) / 100;
+  const pctOf = (pl, base) => (base > 0 ? Math.round((pl / base) * 1000) / 10 : null);
+  const fmtPct = (p) => (p === null ? '—' : pctF.format(p) + ' %');
+  const opt = (v, f = usdS) => (v === null || v === undefined || v === '' ? '—' : f.format(v));
   const day = (s) => { const [y, m, d] = String(s).split('-'); return d ? `${d}.${m}.${y}` : '—'; };
   const ts = (s) => Date.UTC(+s.slice(0, 4), +s.slice(5, 7) - 1, +s.slice(8, 10));
   const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
@@ -160,59 +203,146 @@
   const $ = (id) => document.getElementById(id);
   const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; };
   const sign = (v) => (v > 0 ? 'good' : v < 0 ? 'bad' : '');
+  const numOrNull = (s) => (s === '' || s === null || s === undefined || !isFinite(+s) ? null : r2(+s));
+  const kursOrNull = (s) => (s === '' || s === null || s === undefined || !isFinite(+s) || +s <= 0 ? null : Math.round(+s * 1e4) / 1e4);
 
-  let state = { staende: [], flows: [] };
-  try { const s = JSON.parse(localStorage.getItem(KEY)); if (s && Array.isArray(s.staende) && Array.isArray(s.flows)) state = s; } catch {}
+  function migrate(s) {
+    if (!s || typeof s !== 'object' || !Array.isArray(s.staende) || !Array.isArray(s.flows)) return null;
+    if (Array.isArray(s.konten)) return { konten: s.konten, staende: s.staende, flows: s.flows, kurs: kursOrNull(s.kurs) };
+    // Version 1: Stände und Buchungen pro Wallet ("Rabby", "Phantom")
+    const konten = DEFAULT_KONTEN.map((k) => ({ ...k })), ids = {};
+    for (const w of new Set([...s.staende, ...s.flows].map((x) => x.wallet))) { ids[w] = 'v1-' + w; konten.push({ id: ids[w], wallet: w, name: 'Gesamt (aus v1)' }); }
+    return {
+      konten, kurs: null,
+      staende: s.staende.map((x) => ({ id: x.id, datum: x.datum, konto: ids[x.wallet], wert: x.wert, notiz: x.notiz || '' })),
+      flows: s.flows.map((f) => ({ id: f.id, datum: f.datum, art: f.betrag < 0 ? 'Auszahlung' : 'Einzahlung', konto: ids[f.wallet], betrag: Math.abs(f.betrag), eur: null, notiz: f.notiz || '' })),
+    };
+  }
+  let state = null;
+  try { state = migrate(JSON.parse(localStorage.getItem(KEY))); } catch {}
+  if (!state) { try { state = migrate(JSON.parse(localStorage.getItem(OLD))); } catch {} }
+  if (!state) state = { konten: DEFAULT_KONTEN.map((k) => ({ ...k })), staende: [], flows: [], kurs: null };
   const save = () => { try { localStorage.setItem(KEY, JSON.stringify(state)); return true; } catch { return false; } };
   let mode = 'pl';
 
-  function verlauf() {
-    const rows = state.staende.map((s) => {
-      const netto = state.flows.filter((f) => f.wallet === s.wallet && f.datum <= s.datum).reduce((a, f) => a + (+f.betrag || 0), 0);
-      const pl = s.wert - netto;
-      return { ...s, netto: r2(netto), pl: r2(pl), pct: netto > 0 ? Math.round((pl / netto) * 1000) / 10 : null };
-    });
-    return rows.sort((a, b) => (a.datum < b.datum ? -1 : a.datum > b.datum ? 1 : a.wallet.localeCompare(b.wallet)));
-  }
-  function aktuell(v) {
-    const out = {}; const tot = { wert: 0, netto: 0, pl: 0, delta: null, datum: null, has: false };
-    for (const w of WALLETS) {
-      const mine = v.filter((r) => r.wallet === w);
-      if (!mine.length) { out[w] = null; continue; }
-      const last = mine.at(-1), prev = mine.at(-2);
-      const delta = prev ? r2(last.pl - prev.pl) : null;
-      out[w] = { ...last, delta };
-      tot.has = true; tot.wert += last.wert; tot.netto += last.netto; tot.pl += last.pl;
-      if (delta !== null) tot.delta = r2((tot.delta || 0) + delta);
-      if (!tot.datum || last.datum > tot.datum) tot.datum = last.datum;
+  const konto = (id) => state.konten.find((k) => k.id === id);
+  const kName = (id) => { const k = konto(id); return k ? `${k.wallet} · ${k.name}` : '(gelöschtes Konto)'; };
+  const wallets = () => [...new Set(state.konten.map((k) => k.wallet))];
+  const extern = (f) => EXTERN.includes(f.art);
+  const sgn = (f) => (f.art === 'Auszahlung' ? -1 : 1);
+
+  function nettoKonto(id, d) {
+    let n = 0;
+    for (const f of state.flows) {
+      if (f.datum > d) continue;
+      if (f.art === 'Umbuchung') { if (f.konto === id) n -= f.betrag; if (f.ziel === id) n += f.betrag; }
+      else if (f.konto === id) n += sgn(f) * f.betrag;
     }
-    tot.wert = r2(tot.wert); tot.netto = r2(tot.netto); tot.pl = r2(tot.pl);
-    tot.pct = tot.netto > 0 ? Math.round((tot.pl / tot.netto) * 1000) / 10 : null;
-    out.Gesamt = tot.has ? tot : null;
-    return out;
+    return r2(n);
+  }
+  function nettoExtern(d) {
+    let u = 0, e = 0, eOk = true, any = false;
+    for (const f of state.flows) {
+      if (f.datum > d || !extern(f)) continue;
+      any = true; u += sgn(f) * f.betrag;
+      if (f.eur === null || f.eur === undefined) eOk = false; else e += sgn(f) * f.eur;
+    }
+    return { usd: r2(u), eur: any && eOk ? r2(e) : null };
+  }
+  const staendeSorted = () => [...state.staende].sort((a, b) => (a.datum < b.datum ? -1 : a.datum > b.datum ? 1 : 0));
+  function lastStand(id, d) { let s = null; for (const x of staendeSorted()) if (x.konto === id && (!d || x.datum <= d)) s = x; return s; }
+
+  function timeline() {
+    const dates = [...new Set(state.staende.map((s) => s.datum))].sort();
+    return dates.map((d) => {
+      let wert = 0;
+      for (const k of state.konten) { const s = lastStand(k.id, d); if (s) wert += s.wert; }
+      const n = nettoExtern(d); wert = r2(wert);
+      return { datum: d, wert, netto: n.usd, pl: r2(wert - n.usd), pct: pctOf(wert - n.usd, n.usd) };
+    });
   }
 
-  function renderKpis(a) {
+  function kpiCard(title, sub, r, extra) {
+    const c = el('article', 'card');
+    const h = el('div', 'head'); h.append(el('span', 'label', title), el('span', 'label', sub));
+    c.append(h, el('div', 'big ' + (r ? sign(r.pl) : ''), r ? usdS.format(r.pl) : '—'), el('div', 'pct ' + (r ? sign(r.pct) : ''), r ? fmtPct(r.pct) : '—'));
+    const dl = el('dl');
+    const add = (k, v, cls) => dl.append(el('dt', '', k), el('dd', cls || '', v));
+    add('Wert', r ? usd.format(r.wert) : '—');
+    add(r && r.label ? r.label : 'Netto eingezahlt', r ? usd.format(r.netto) : '—');
+    (extra || []).forEach((x) => add(...x));
+    c.append(dl); return c;
+  }
+
+  function render() {
+    const tl = timeline(), last = tl.at(-1) || null, d = last ? last.datum : today();
+    const warn = [];
+    // Gesamt + EUR
     const box = $('kpis'); box.replaceChildren();
-    for (const [name, sub] of [['Gesamt', 'beide Wallets'], ['Rabby', 'EVM'], ['Phantom', 'Solana / EVM']]) {
-      const r = a[name];
-      const c = el('article', 'card');
-      const h = el('div', 'head'); h.append(el('span', 'label', name), el('span', 'label', sub));
-      const big = el('div', 'big ' + (r ? sign(r.pl) : ''), r ? usdS.format(r.pl) : '—');
-      const pct = el('div', 'pct ' + (r ? sign(r.pct) : ''), r && r.pct !== null ? pctF.format(r.pct) + ' %' : '—');
-      const dl = el('dl');
-      const add = (k, v, cls) => { dl.append(el('dt', '', k), el('dd', cls || '', v)); };
-      add('Portfoliowert', r ? usd.format(r.wert) : '—');
-      add('Netto eingezahlt', r ? usd.format(r.netto) : '—');
-      add('Seit letztem Stand', r && r.delta !== null ? usdS.format(r.delta) : '—', r ? sign(r.delta) : '');
-      add('Stand vom', r ? day(r.datum) : '—');
-      c.append(h, big, pct, dl); box.append(c);
+    const ne = nettoExtern(d);
+    let eurInfo = null;
+    if (last && state.kurs && ne.eur !== null) { const wE = r2(last.wert / state.kurs); eurInfo = { wert: wE, netto: ne.eur, pl: r2(wE - ne.eur) }; eurInfo.pct = pctOf(eurInfo.pl, ne.eur); }
+    const prev = tl.at(-2);
+    box.append(kpiCard('Gesamt', 'USD', last, [
+      ['Seit letztem Stichtag', last && prev ? usdS.format(r2(last.pl - prev.pl)) : '—', last && prev ? sign(last.pl - prev.pl) : ''],
+      ['Stichtag', last ? day(last.datum) : '—'],
+    ]));
+    box.append(kpiEur(eurInfo, ne));
+    for (const w of wallets()) {
+      const ks = state.konten.filter((k) => k.wallet === w);
+      let wert = 0, netto = 0, has = false;
+      for (const k of ks) { const s = lastStand(k.id, d); if (s) { wert += s.wert; has = true; } netto += nettoKonto(k.id, d); }
+      const r = has ? { wert: r2(wert), netto: r2(netto), pl: r2(wert - netto), pct: pctOf(wert - netto, netto), label: 'Netto zugeflossen' } : null;
+      box.append(kpiCard(w, ks.length + (ks.length === 1 ? ' Konto' : ' Konten'), r));
     }
-    const t = a.Gesamt, lede = $('lede');
-    lede.replaceChildren();
-    if (!t) { lede.textContent = 'Noch keine Stände erfasst. Trag unten den aktuellen Portfoliowert jeder Wallet und deine Ein- und Auszahlungen ein.'; return; }
-    const b = (txt, cls) => el('b', cls, txt);
-    lede.append('Insgesamt ', b(usdS.format(t.pl), sign(t.pl)), ' (', b(t.pct !== null ? pctF.format(t.pct) + ' %' : '—'), ') auf ', b(usd.format(t.netto)), ' netto eingezahltes Kapital. Letzter Stand: ', b(day(t.datum)), '.');
+
+    // Konten-Tabelle
+    const kb = $('k-body'); kb.replaceChildren();
+    for (const w of wallets()) {
+      const g = el('tr', 'grp'); const gtd = el('td', '', w); gtd.colSpan = 9; g.append(gtd); kb.append(g);
+      for (const k of state.konten.filter((x) => x.wallet === w)) {
+        const s = lastStand(k.id), tr = el('tr');
+        const netto = nettoKonto(k.id, s ? s.datum : '9999-12-31');
+        if (!s) {
+          tr.append(el('td', '', k.name), el('td', 'note', 'noch kein Stand'), el('td', 'num', '—'), el('td', 'num', usd.format(netto)), ...Array.from({ length: 5 }, () => el('td', 'num', '—')));
+          if (netto !== 0) warn.push(`${kName(k.id)}: Geld zugeflossen, aber noch kein Stand erfasst – der Gesamt-P/L ist dadurch zu niedrig.`);
+        } else {
+          const pl = r2(s.wert - netto);
+          if (last && s.datum < last.datum) warn.push(`${kName(k.id)}: letzter Stand vom ${day(s.datum)}, älter als der Stichtag ${day(last.datum)}.`);
+          tr.append(el('td', '', k.name), el('td', '', day(s.datum)), el('td', 'num', usd.format(s.wert)), el('td', 'num', usd.format(netto)),
+            el('td', 'num ' + sign(pl), usdS.format(pl)), el('td', 'num', fmtPct(pctOf(pl, netto))),
+            el('td', 'num', opt(s.upnl)), el('td', 'num', opt(s.fees)), el('td', 'num', opt(s.funding)));
+        }
+        kb.append(tr);
+      }
+    }
+    if (last && !state.kurs) warn.push('Für den P/L in EUR fehlt der aktuelle Kurs (unten bei „EUR-Umrechnung“).');
+    if (state.flows.some((f) => extern(f) && (f.eur === null || f.eur === undefined))) warn.push('Nicht jede Ein-/Auszahlung hat einen EUR-Betrag – der P/L in EUR wird daher nicht berechnet.');
+    $('warnings').replaceChildren(...warn.map((t) => el('li', '', t))); $('warnings').hidden = !warn.length;
+
+    // Lede
+    const lede = $('lede'); lede.replaceChildren();
+    if (!last) lede.append(`Noch keine Stände erfasst. Netto eingezahlt bisher: ${usd.format(ne.usd)}${ne.eur !== null ? ' / ' + eur.format(ne.eur) : ''}. Trag unten die aktuellen Kontowerte ein.`);
+    else {
+      const b = (t, c) => el('b', c, t);
+      lede.append('Insgesamt ', b(usdS.format(last.pl), sign(last.pl)), ' (', b(fmtPct(last.pct)), ') auf ', b(usd.format(last.netto)), ' netto eingezahltes Kapital');
+      if (eurInfo) lede.append(', in Euro ', b(eurS.format(eurInfo.pl), sign(eurInfo.pl)), ' auf ', b(eur.format(eurInfo.netto)));
+      lede.append('. Stichtag: ', b(day(last.datum)), '.');
+    }
+
+    renderChart(tl); renderTables(); renderKonten();
+    $('kurs').value = state.kurs ?? '';
+  }
+
+  function kpiEur(r, ne) {
+    const c = el('article', 'card');
+    const h = el('div', 'head'); h.append(el('span', 'label', 'Gesamt'), el('span', 'label', 'EUR'));
+    c.append(h, el('div', 'big ' + (r ? sign(r.pl) : ''), r ? eurS.format(r.pl) : '—'), el('div', 'pct ' + (r ? sign(r.pct) : ''), r ? fmtPct(r.pct) : '—'));
+    const dl = el('dl'); const add = (k, v) => dl.append(el('dt', '', k), el('dd', '', v));
+    add('Wert', r ? eur.format(r.wert) : '—');
+    add('Netto eingezahlt', ne.eur !== null ? eur.format(ne.eur) : '—');
+    add('Kurs', state.kurs ? `1 € = ${state.kurs.toLocaleString('de-DE', { maximumFractionDigits: 4 })} $` : '—');
+    c.append(dl); return c;
   }
 
   const NS = 'http://www.w3.org/2000/svg';
@@ -229,14 +359,14 @@
 
   function renderChart(v) {
     const box = $('chart'); box.replaceChildren();
-    if (!v.length) { box.append(el('p', 'empty', 'Sobald du Stände erfasst hast, siehst du hier die Entwicklung beider Wallets.')); return; }
-    const W = Math.max(300, box.clientWidth || 600), H = 280;
+    if (!v.length) { box.append(el('p', 'empty', 'Sobald du Stände erfasst hast, siehst du hier die Entwicklung des Gesamtportfolios.')); return; }
+    const W = Math.max(300, box.clientWidth || 600), H = 260;
     const ys = v.map((r) => r[mode]); if (mode === 'pl') ys.push(0);
     const ticks = niceTicks(Math.min(...ys), Math.max(...ys), 5);
     const y0 = ticks[0], y1 = ticks.at(-1);
-    let x0 = Math.min(...v.map((r) => ts(r.datum))), x1 = Math.max(...v.map((r) => ts(r.datum)));
+    let x0 = ts(v[0].datum), x1 = ts(v.at(-1).datum);
     if (x0 === x1) { x0 -= 864e5; x1 += 864e5; }
-    const svg = sv('svg', { viewBox: `0 0 ${W} ${H}`, role: 'img', 'aria-label': mode === 'pl' ? 'P/L über die Zeit' : 'Portfoliowert über die Zeit' }, box);
+    const svg = sv('svg', { viewBox: `0 0 ${W} ${H}`, role: 'img', 'aria-label': mode === 'pl' ? 'Gesamt-P/L über die Zeit' : 'Portfoliowert über die Zeit' }, box);
     const probe = sv('text', {}, svg); let mw = 0;
     ticks.forEach((t) => { probe.textContent = axisFmt(t); mw = Math.max(mw, probe.getComputedTextLength()); });
     probe.remove();
@@ -244,111 +374,161 @@
     const X = (t) => m.l + ((t - x0) / (x1 - x0)) * (W - m.l - m.r);
     const Y = (val) => H - m.b - ((val - y0) / (y1 - y0)) * (H - m.t - m.b);
     ticks.forEach((t) => {
-      sv('line', { x1: m.l, x2: W - m.r, y1: Y(t), y2: Y(t), stroke: t === 0 && mode === 'pl' ? 'var(--muted)' : 'var(--grid)', 'stroke-dasharray': t === 0 && mode === 'pl' ? '4 3' : '' }, svg);
-      const tx = sv('text', { x: m.l - 8, y: Y(t) + 4, 'text-anchor': 'end' }, svg); tx.textContent = axisFmt(t);
+      const zero = t === 0 && mode === 'pl';
+      sv('line', { x1: m.l, x2: W - m.r, y1: Y(t), y2: Y(t), stroke: zero ? 'var(--muted)' : 'var(--grid)', 'stroke-dasharray': zero ? '4 3' : '' }, svg);
+      sv('text', { x: m.l - 8, y: Y(t) + 4, 'text-anchor': 'end' }, svg).textContent = axisFmt(t);
     });
-    const n = Math.max(2, Math.min(6, Math.floor((W - m.l - m.r) / 90)));
+    const days = Math.round((x1 - x0) / 864e5);
+    const n = Math.max(2, Math.min(6, days + 1, Math.floor((W - m.l - m.r) / 90)));
+    let lastLbl = '';
     for (let i = 0; i < n; i++) {
-      const t = x0 + ((x1 - x0) * i) / (n - 1), d = new Date(t);
-      const tx = sv('text', { x: X(t), y: H - 8, 'text-anchor': i === 0 ? 'start' : i === n - 1 ? 'end' : 'middle' }, svg);
-      tx.textContent = `${String(d.getUTCDate()).padStart(2, '0')}.${String(d.getUTCMonth() + 1).padStart(2, '0')}.${String(d.getUTCFullYear()).slice(2)}`;
+      const t = x0 + ((x1 - x0) * i) / (n - 1), dd = new Date(t);
+      const lbl = `${String(dd.getUTCDate()).padStart(2, '0')}.${String(dd.getUTCMonth() + 1).padStart(2, '0')}.${String(dd.getUTCFullYear()).slice(2)}`;
+      if (lbl === lastLbl) continue;
+      lastLbl = lbl;
+      sv('text', { x: X(t), y: H - 8, 'text-anchor': i === 0 ? 'start' : i === n - 1 ? 'end' : 'middle' }, svg).textContent = lbl;
     }
     const tip = el('div', 'tip'); tip.hidden = true; box.append(tip);
-    WALLETS.forEach((w, i) => {
-      const pts = v.filter((r) => r.wallet === w); if (!pts.length) return;
-      sv('path', { d: pts.map((r, k) => `${k ? 'L' : 'M'}${X(ts(r.datum))},${Y(r[mode])}`).join(''), fill: 'none', stroke: COLORS[i], 'stroke-width': 2 }, svg);
-      pts.forEach((r, k) => {
-        sv('circle', { cx: X(ts(r.datum)), cy: Y(r[mode]), r: k === pts.length - 1 ? 4.5 : 3, fill: COLORS[i], stroke: 'var(--panel)', 'stroke-width': 1.5 }, svg);
-        const hit = sv('circle', { cx: X(ts(r.datum)), cy: Y(r[mode]), r: 12, fill: 'transparent', style: 'cursor:pointer' }, svg);
-        const show = () => {
-          tip.replaceChildren(el('div', '', `${r.wallet} · ${day(r.datum)}`), el('div', '', `P/L ${usdS.format(r.pl)}${r.pct !== null ? ' (' + pctF.format(r.pct) + ' %)' : ''}`), el('span', '', `Wert ${usd.format(r.wert)} · eingezahlt ${usd.format(r.netto)}`));
-          tip.hidden = false;
-          const s = box.clientWidth / W, px = X(ts(r.datum)) * s, py = Y(r[mode]) * s;
-          tip.style.left = Math.max(0, Math.min(box.clientWidth - tip.offsetWidth, px - tip.offsetWidth / 2)) + 'px';
-          tip.style.top = Math.max(0, py - tip.offsetHeight - 10) + 'px';
-        };
-        hit.addEventListener('pointerenter', show); hit.addEventListener('pointerdown', show);
-        hit.addEventListener('pointerleave', () => { tip.hidden = true; });
-      });
+    sv('path', { d: v.map((r, k) => `${k ? 'L' : 'M'}${X(ts(r.datum))},${Y(r[mode])}`).join(''), fill: 'none', stroke: 'var(--c0)', 'stroke-width': 2 }, svg);
+    v.forEach((r, k) => {
+      sv('circle', { cx: X(ts(r.datum)), cy: Y(r[mode]), r: k === v.length - 1 ? 4.5 : 3, fill: 'var(--c0)', stroke: 'var(--panel)', 'stroke-width': 1.5 }, svg);
+      const hit = sv('circle', { cx: X(ts(r.datum)), cy: Y(r[mode]), r: 12, fill: 'transparent', style: 'cursor:pointer' }, svg);
+      const show = () => {
+        tip.replaceChildren(el('div', '', day(r.datum)), el('div', '', `P/L ${usdS.format(r.pl)} (${fmtPct(r.pct)})`), el('span', '', `Wert ${usd.format(r.wert)} · eingezahlt ${usd.format(r.netto)}`));
+        tip.hidden = false;
+        const s = box.clientWidth / W, px = X(ts(r.datum)) * s, py = Y(r[mode]) * s;
+        tip.style.left = Math.max(0, Math.min(box.clientWidth - tip.offsetWidth, px - tip.offsetWidth / 2)) + 'px';
+        tip.style.top = Math.max(0, py - tip.offsetHeight - 10) + 'px';
+      };
+      hit.addEventListener('pointerenter', show); hit.addEventListener('pointerdown', show);
+      hit.addEventListener('pointerleave', () => { tip.hidden = true; });
     });
   }
 
-  function delBtn(onDelete) {
-    const b = el('button', 'del', 'Löschen'); b.type = 'button';
+  function delBtn(onDelete, label = 'Löschen') {
+    const b = el('button', 'del', label); b.type = 'button';
     b.addEventListener('click', () => { if (!b.classList.contains('armed')) { b.classList.add('armed'); b.textContent = 'Wirklich löschen?'; return; } onDelete(); });
-    b.addEventListener('blur', () => { b.classList.remove('armed'); b.textContent = 'Löschen'; });
+    b.addEventListener('blur', () => { b.classList.remove('armed'); b.textContent = label; });
     return b;
   }
-  function renderTables(v) {
-    $('v-empty').hidden = v.length > 0; $('v-wrap').hidden = !v.length;
-    $('v-body').replaceChildren(...[...v].reverse().map((r) => {
-      const tr = el('tr'); const act = el('td');
-      act.append(delBtn(() => { state.staende = state.staende.filter((s) => s.id !== r.id); save(); render(); }));
-      tr.append(el('td', '', day(r.datum)), el('td', '', r.wallet), el('td', 'num', usd.format(r.wert)), el('td', 'num', usd.format(r.netto)),
-        el('td', 'num ' + sign(r.pl), usdS.format(r.pl)), el('td', 'num', r.pct === null ? '—' : pctF.format(r.pct) + ' %'), el('td', 'note', r.notiz || ''), act);
+  function renderTables() {
+    const st = staendeSorted().reverse();
+    $('v-empty').hidden = st.length > 0; $('v-wrap').hidden = !st.length;
+    $('v-body').replaceChildren(...st.map((s) => {
+      const netto = nettoKonto(s.konto, s.datum), pl = r2(s.wert - netto);
+      const tr = el('tr'), act = el('td');
+      act.append(delBtn(() => { state.staende = state.staende.filter((x) => x.id !== s.id); save(); render(); }));
+      tr.append(el('td', '', day(s.datum)), el('td', '', kName(s.konto)), el('td', 'num', usd.format(s.wert)), el('td', 'num', usd.format(netto)),
+        el('td', 'num ' + sign(pl), usdS.format(pl)), el('td', 'num', opt(s.upnl)), el('td', 'num', opt(s.fees)), el('td', 'num', opt(s.funding)), el('td', 'note', s.notiz || ''), act);
       return tr;
     }));
-    const f = [...state.flows].sort((a, b) => (a.datum < b.datum ? 1 : -1));
+    const f = [...state.flows].sort((a, b) => (a.datum < b.datum ? 1 : a.datum > b.datum ? -1 : 0));
     $('b-empty').hidden = f.length > 0; $('b-wrap').hidden = !f.length;
     $('b-body').replaceChildren(...f.map((r) => {
-      const tr = el('tr'); const act = el('td');
+      const tr = el('tr'), act = el('td');
       act.append(delBtn(() => { state.flows = state.flows.filter((x) => x.id !== r.id); save(); render(); }));
-      tr.append(el('td', '', day(r.datum)), el('td', '', r.wallet), el('td', '', r.art), el('td', 'num', usdS.format(r.betrag)), el('td', 'note', r.notiz || ''), act);
+      const amt = r.art === 'Umbuchung' ? usd.format(r.betrag) : usdS.format(sgn(r) * r.betrag);
+      tr.append(el('td', '', day(r.datum)), el('td', '', r.art), el('td', '', r.art === 'Umbuchung' ? `${kName(r.konto)} → ${kName(r.ziel)}` : kName(r.konto)),
+        el('td', 'num', amt), el('td', 'num', extern(r) && r.eur !== null && r.eur !== undefined ? eurS.format(sgn(r) * r.eur) : '—'), el('td', 'note', r.notiz || ''), act);
       return tr;
     }));
   }
-
-  function render() { const v = verlauf(); renderKpis(aktuell(v)); renderChart(v); renderTables(v); }
+  function renderKonten() {
+    document.querySelectorAll('.konto-select').forEach((sel) => {
+      const cur = sel.value; sel.replaceChildren();
+      for (const w of wallets()) {
+        const g = document.createElement('optgroup'); g.label = w;
+        for (const k of state.konten.filter((x) => x.wallet === w)) { const o = el('option', '', `${k.wallet} · ${k.name}`); o.value = k.id; g.append(o); }
+        sel.append(g);
+      }
+      if (cur && konto(cur)) sel.value = cur;
+    });
+    $('wallet-list').replaceChildren(...wallets().map((w) => { const o = el('option'); o.value = w; return o; }));
+    $('kv-body').replaceChildren(...state.konten.map((k) => {
+      const used = state.staende.some((s) => s.konto === k.id) || state.flows.some((f) => f.konto === k.id || f.ziel === k.id);
+      const tr = el('tr'), act = el('td', 'num');
+      if (used) act.append(el('span', 'hint', 'hat Einträge'));
+      else act.append(delBtn(() => { state.konten = state.konten.filter((x) => x.id !== k.id); save(); render(); }, 'Entfernen'));
+      tr.append(el('td', '', k.wallet), el('td', '', k.name), act);
+      return tr;
+    }));
+  }
 
   const msg = (id, text, ok) => { const p = $(id); p.textContent = text; p.className = 'msg ' + (ok ? 'good' : 'bad'); };
   const okDate = (s) => /^\d{4}-\d{2}-\d{2}$/.test(s);
+  const failSave = 'Nicht gespeichert: Der Browser blockiert den lokalen Speicher.';
   $('s-datum').value = today(); $('f-datum').value = today();
+
   $('form-stand').addEventListener('submit', (e) => {
     e.preventDefault();
-    const datum = $('s-datum').value, wert = Number($('s-wert').value);
-    if (!okDate(datum) || $('s-wert').value === '' || !(wert >= 0)) return msg('s-msg', 'Bitte Datum und einen Wert ab 0 eingeben.');
-    state.staende.push({ id: uid(), datum, wallet: $('s-wallet').value, wert: r2(wert), notiz: $('s-notiz').value.trim() });
-    msg('s-msg', save() ? 'Gespeichert.' : 'Nicht gespeichert: Der Browser blockiert den lokalen Speicher.', true);
-    $('s-wert').value = ''; $('s-notiz').value = ''; render();
+    const datum = $('s-datum').value, wert = Number($('s-wert').value), k = $('s-konto').value;
+    if (!okDate(datum) || $('s-wert').value === '' || !(wert >= 0) || !konto(k)) return msg('s-msg', 'Bitte Datum, Konto und einen Wert ab 0 eingeben.');
+    const dup = state.staende.find((s) => s.konto === k && s.datum === datum);
+    const entry = { id: dup ? dup.id : uid(), datum, konto: k, wert: r2(wert), upnl: numOrNull($('s-upnl').value), fees: numOrNull($('s-fees').value), funding: numOrNull($('s-funding').value), notiz: $('s-notiz').value.trim() };
+    state.staende = state.staende.filter((s) => s !== dup).concat(entry);
+    msg('s-msg', save() ? (dup ? 'Stand für diesen Tag ersetzt.' : 'Gespeichert.') : failSave, true);
+    ['s-wert', 's-upnl', 's-fees', 's-funding', 's-notiz'].forEach((id) => { $(id).value = ''; });
+    render();
   });
+
+  const syncArt = () => { const u = $('f-art').value === 'Umbuchung'; $('f-ziel-wrap').hidden = !u; $('f-eur-wrap').hidden = u; $('f-konto-l').textContent = u ? 'Von Konto' : 'Konto'; };
+  $('f-art').addEventListener('change', syncArt);
   $('form-flow').addEventListener('submit', (e) => {
     e.preventDefault();
-    const datum = $('f-datum').value, betrag = Number($('f-betrag').value), art = $('f-art').value;
-    if (!okDate(datum) || !(betrag > 0)) return msg('f-msg', 'Bitte Datum und einen Betrag über 0 eingeben.');
-    state.flows.push({ id: uid(), datum, wallet: $('f-wallet').value, art, betrag: r2(art === 'Auszahlung' ? -betrag : betrag), notiz: $('f-notiz').value.trim() });
-    msg('f-msg', save() ? 'Gespeichert.' : 'Nicht gespeichert: Der Browser blockiert den lokalen Speicher.', true);
-    $('f-betrag').value = ''; $('f-notiz').value = ''; render();
+    const datum = $('f-datum').value, betrag = Number($('f-betrag').value), art = $('f-art').value, k = $('f-konto').value, ziel = $('f-ziel').value;
+    if (!okDate(datum) || !(betrag > 0) || !konto(k)) return msg('f-msg', 'Bitte Datum, Konto und einen Betrag über 0 eingeben.');
+    if (art === 'Umbuchung' && (!konto(ziel) || ziel === k)) return msg('f-msg', 'Bei einer Umbuchung müssen Von- und Nach-Konto verschieden sein.');
+    const entry = { id: uid(), datum, art, konto: k, betrag: r2(betrag), notiz: $('f-notiz').value.trim() };
+    if (art === 'Umbuchung') entry.ziel = ziel; else entry.eur = numOrNull($('f-eur').value);
+    state.flows.push(entry);
+    msg('f-msg', save() ? 'Gespeichert.' : failSave, true);
+    ['f-betrag', 'f-eur', 'f-notiz'].forEach((id) => { $(id).value = ''; });
+    render();
   });
+
+  $('form-konto').addEventListener('submit', (e) => {
+    e.preventDefault();
+    const wallet = $('k-wallet').value.trim(), name = $('k-name').value.trim();
+    if (!wallet || !name) return msg('k-msg', 'Bitte Wallet und Kontoname angeben.');
+    if (state.konten.some((k) => k.wallet === wallet && k.name === name)) return msg('k-msg', 'Dieses Konto gibt es schon.');
+    state.konten.push({ id: uid(), wallet, name });
+    msg('k-msg', save() ? 'Konto angelegt.' : failSave, true);
+    $('k-name').value = ''; render();
+  });
+
+  $('kurs').addEventListener('change', () => { state.kurs = kursOrNull($('kurs').value); save(); render(); });
 
   document.querySelectorAll('.seg button').forEach((b) => b.addEventListener('click', () => {
     mode = b.dataset.mode;
     document.querySelectorAll('.seg button').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
-    renderChart(verlauf());
+    renderChart(timeline());
   }));
 
   function download(name, text, type) {
     const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text], { type })); a.download = name;
     document.body.append(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 500);
   }
-  $('exp-json').addEventListener('click', () => download(`pl-sicherung-${today()}.json`, JSON.stringify(state, null, 2), 'application/json'));
+  $('exp-json').addEventListener('click', () => download(`pl-sicherung-${today()}.json`, JSON.stringify({ version: 2, ...state }, null, 2), 'application/json'));
   $('exp-csv').addEventListener('click', () => {
     const q = (s) => `"${String(s ?? '').replace(/"/g, '""')}"`;
-    const lines = ['datum,wallet,wert_usd,netto_eingezahlt_usd,pl_usd,pl_pct,notiz', ...verlauf().map((r) => [r.datum, r.wallet, r.wert, r.netto, r.pl, r.pct ?? '', q(r.notiz)].join(','))];
+    const lines = ['datum,wallet,konto,wert_usd,netto_zugeflossen_usd,pl_usd,upnl_usd,fees_usd,funding_usd,notiz',
+      ...staendeSorted().map((s) => { const k = konto(s.konto) || { wallet: '', name: '' }; const n = nettoKonto(s.konto, s.datum);
+        return [s.datum, q(k.wallet), q(k.name), s.wert, n, r2(s.wert - n), s.upnl ?? '', s.fees ?? '', s.funding ?? '', q(s.notiz)].join(','); })];
     download(`pl-verlauf-${today()}.csv`, lines.join('\n'), 'text/csv');
   });
   $('imp').addEventListener('change', async (e) => {
     const file = e.target.files[0]; if (!file) return;
     try {
-      const s = JSON.parse(await file.text());
-      if (!Array.isArray(s.staende) || !Array.isArray(s.flows)) throw new Error();
-      state = { staende: s.staende, flows: s.flows }; save(); render();
-      msg('io-msg', `Importiert: ${s.staende.length} Stände, ${s.flows.length} Buchungen.`, true);
+      const s = migrate(JSON.parse(await file.text()));
+      if (!s) throw new Error();
+      state = s; save(); render();
+      msg('io-msg', `Importiert: ${s.konten.length} Konten, ${s.staende.length} Stände, ${s.flows.length} Buchungen.`, true);
     } catch { msg('io-msg', 'Die Datei ist keine gültige Sicherung dieses Trackers.'); }
     e.target.value = '';
   });
 
-  let rt; window.addEventListener('resize', () => { clearTimeout(rt); rt = setTimeout(() => renderChart(verlauf()), 150); });
-  render();
+  let rt; window.addEventListener('resize', () => { clearTimeout(rt); rt = setTimeout(() => renderChart(timeline()), 150); });
+  syncArt(); render();
 })();
 </script>
 </body>
