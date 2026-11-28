@@ -328,7 +328,7 @@
     if (!r.ok) throw new Error(`Hyperliquid antwortet mit HTTP ${r.status}`);
     return r.json();
   };
-  async function fetchHyperliquid(addr) {
+  async function fetchHyperliquid(addr, since) {
     const [pf, spot, meta, dexs] = await Promise.all([
       hl({ type: 'portfolio', user: addr }), hl({ type: 'spotClearinghouseState', user: addr }),
       hl({ type: 'spotMetaAndAssetCtxs' }), hl({ type: 'perpDexs' }),
@@ -359,14 +359,14 @@
     if (kontowert === null) throw new Error('Kein Kontowert erhalten – stimmt die Adresse?');
     const spotWert = rows.filter((x) => x.typ === 'Spot').reduce((a, x) => a + x.wert, 0);
     rows.unshift({ typ: 'Saldo', asset: 'USDC', menge: r2(kontowert - spotWert), wert: r2(kontowert - spotWert), einstand: null, upnl: null, funding: null, notiz: 'Kontowert minus Spot, inkl. uPnL' });
-    const real = await fetchHlRealisiert(addr);
+    const real = await fetchHlRealisiert(addr, since);
     return { kontowert: r2(kontowert), pnlAll, upnl: r2(upnl), funding: r2(funding), rows, real };
   }
 
   // Realisierter PnL, Handelsgebühren und Funding je Markt und Tag (UTC) aus der Handelshistorie.
   // Hyperliquid liefert nur die letzten ~10.000 Trades; ist die Grenze erreicht, gilt der erste Tag als unvollständig.
-  async function fetchHlRealisiert(addr) {
-    const since = Date.now() - 60 * 864e5, fills = [], fund = [];
+  async function fetchHlRealisiert(addr, since) {
+    const fills = [], fund = [];
     for (let t = since, i = 0; i < 8; i++) {
       const f = await hl({ type: 'userFillsByTime', user: addr, startTime: t }); fills.push(...f);
       if (f.length < 2000) break; t = f.at(-1).time + 1;
@@ -395,7 +395,7 @@
     const d = await r.json(); if (d.code && d.code !== 200) throw new Error(d.message || `Lighter-Fehler ${d.code}`);
     return d;
   };
-  async function fetchLighter(src, addr) {
+  async function fetchLighter(src, addr, since) {
     const base = LIGHTER[src];
     const [acc, ad] = await Promise.all([lget(base, `/accountsByL1Address?l1_address=${addr}`), lget(base, '/assetDetails')]);
     const subs = (acc.sub_accounts || []).slice().sort((a, b) => a.account_type - b.account_type || a.index - b.index);
@@ -424,7 +424,44 @@
       rows.push({ typ: 'Saldo', asset: stable, menge: r2(saldo), wert: r2(saldo), einstand: null, upnl: null, funding: null, notiz: `${label}, inkl. uPnL` }, ...subRows);
       kontowert += saldo + spotSum;
     });
-    return { kontowert: r2(kontowert), pnlAll: null, upnl: r2(upnl), funding: r2(funding), rows };
+    const real = await fetchLighterRealisiert(base, subs.map((x) => x.index), since);
+    return { kontowert: r2(kontowert), pnlAll: null, upnl: r2(upnl), funding: r2(funding), rows, real };
+  }
+
+  // Lighter: realisierter PnL steht je Trade in ask_/bid_account_pnl. Gebühr = PerpPilot-Integrator-Fee (Einheit 1e-6 des Volumens).
+  // Die API liefert nur die letzten ~3.000 Trades je Konto; Funding-Historie nur mit Login → Funding kommt aus den offenen Positionen.
+  async function fetchLighterRealisiert(base, indices, since) {
+    const tag = (ms) => new Date(ms).toISOString().slice(0, 10), m = new Map();
+    const get = (mk, d) => { const k = mk + '|' + d; if (!m.has(k)) m.set(k, { markt: mk, tag: d, pnl: 0, fee: 0, funding: 0, n: 0 }); return m.get(k); };
+    let ab = tag(since);
+    for (const idx of indices) {
+      let cursor = null, n = 0, oldest = null, pages = 0;
+      while (pages < 40) {
+        let d;
+        for (let versuch = 0; ; versuch++) {
+          try { d = await lget(base, `/trades?account_index=${idx}&sort_by=timestamp&limit=100${cursor ? '&cursor=' + encodeURIComponent(cursor) : ''}`); break; }
+          catch (e) { if (versuch >= 3 || !/429|HTTP 5/.test(e.message)) throw e; await new Promise((r) => setTimeout(r, 1500 * (versuch + 1))); }
+        }
+        pages++; await new Promise((r) => setTimeout(r, 250));
+        const tr = d.trades || [];
+        for (const x of tr) {
+          oldest = x.timestamp; if (x.timestamp < since) break;
+          if (x.market_kind === 'spot') continue;
+          const ask = x.ask_account_id === idx, maker = x.is_maker_ask === ask;
+          const e = get(x.market_symbol, tag(x.timestamp));
+          e.pnl += +(ask ? x.ask_account_pnl : x.bid_account_pnl) || 0;
+          const rate = maker ? x.integrator_maker_fee : x.integrator_taker_fee;
+          if (rate) e.fee += (+x.usd_amount * +rate) / 1e6;
+          e.n++; n++;
+        }
+        cursor = d.next_cursor;
+        if (!cursor || tr.length < 100 || (oldest !== null && oldest < since)) break;
+      }
+      // Grenze der API erreicht → erster Tag unvollständig
+      if (oldest !== null && oldest >= since && n >= 2900) { const t = tag(oldest + 864e5); if (t > ab) ab = t; }
+    }
+    const rows = [...m.values()].filter((e) => e.tag >= ab).map((e) => ({ ...e, pnl: r2(e.pnl), fee: r2(e.fee) }));
+    return { ab, rows, ohneFunding: true };
   }
 
   // Einstand aus früheren Ständen übernehmen, wenn Konto, Asset und Menge gleich geblieben sind
@@ -455,7 +492,10 @@
   $('h-datum').value = today();
 
   async function abrufen(konto, src, addr, datum) {
-    const r = src === 'hl' ? await fetchHyperliquid(addr) : await fetchLighter(src, addr);
+    // Handelshistorie nur ab dem letzten gespeicherten Tag (minus 1) laden, höchstens 60 Tage zurück
+    const s0 = load(), last = ((s0 && s0.realisiert) || []).filter((x) => x.konto === konto).reduce((a, x) => (a > x.tag ? a : x.tag), '');
+    const since = Math.max(Date.now() - 60 * 864e5, last ? Date.parse(last) - 864e5 : 0);
+    const r = src === 'hl' ? await fetchHyperliquid(addr, since) : await fetchLighter(src, addr, since);
     const ok = saveAll((s) => {
       carryEinstand(s, konto, datum, r.rows);
       s.konten = s.konten.map((k) => { if (k.id !== konto) return k; const { hl: _old, ...rest } = k; return { ...rest, api: { src, addr } }; });
@@ -465,6 +505,7 @@
         s.realisiert = s.realisiert.filter((x) => !(x.konto === konto && x.tag >= r.real.ab)).concat(r.real.rows.map((x) => ({ konto, ...x })));
         const prev = (s.realisiertAb || {})[konto];
         s.realisiertAb = { ...(s.realisiertAb || {}), [konto]: prev && prev < r.real.ab ? prev : r.real.ab };
+        s.realisiertOhneFunding = { ...(s.realisiertOhneFunding || {}), [konto]: !!r.real.ohneFunding };
       }
       const old = s.staende.find((x) => x.datum === datum && x.konto === konto);
       s.staende = s.staende.filter((x) => x !== old).concat({ id: old ? old.id : uid(), datum, konto, wert: r.kontowert, upnl: r.upnl, fees: null, funding: r.funding, notiz: `automatisch (${SRC_NAME[src]})` });

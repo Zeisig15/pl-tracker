@@ -90,13 +90,13 @@
 
   <section class="card">
     <h2>Ergebnis je Bot</h2>
-    <p class="hint">Netto = realisierter PnL − Handelsgebühren + Funding + uPnL, direkt vom Exchange (derzeit Hyperliquid). Ohne Handelsdaten gilt die Näherung Net Fees + uPnL + Funding (markiert mit ≈); * heißt, die Handelsdaten beginnen erst nach dem Bot-Start. Grün ist ein Gewinn, rot ein Verlust. Aufgeführt sind aktive Bots und gestoppte Bots, deren Position noch offen ist. Fahr über einen Balken, um die Bestandteile zu sehen.</p>
+    <p class="hint">Netto = realisierter PnL − Handelsgebühren + Funding + uPnL, direkt vom Exchange (Hyperliquid, Lighter, Robinhood Lighter; bei Lighter Funding nur der offenen Position). Ohne Handelsdaten gilt die Näherung Net Fees + uPnL + Funding (markiert mit ≈); * heißt, die Handelsdaten beginnen erst nach dem Bot-Start. Grün ist ein Gewinn, rot ein Verlust. Aufgeführt sind aktive Bots und gestoppte Bots, deren Position noch offen ist. Fahr über einen Balken, um die Bestandteile zu sehen.</p>
     <div class="bars" id="bars"></div>
   </section>
 
   <section class="card">
     <h2>Alle Bots</h2>
-    <p class="hint">uPnL kommt aus den Perp-Positionen der Bestände-Seite (gleiches Konto, gleicher Markt). Realisiert und Funding kommen aus der Handelshistorie, die beim Abruf mitgeladen wird (derzeit Hyperliquid). Die Net Fees aus PerpPilot trägst du je Stichtag ein, sie dienen zur Information. Hat ein Bot keinen Wert zu diesem Tag, gilt der letzte bekannte. Status, Stopp-Datum und Fees lassen sich direkt in der Tabelle ändern.</p>
+    <p class="hint">uPnL kommt aus den Perp-Positionen der Bestände-Seite (gleiches Konto, gleicher Markt). Realisiert und Funding kommen aus der Handelshistorie, die beim Abruf mitgeladen wird. Die Net Fees aus PerpPilot trägst du je Stichtag ein, sie dienen zur Information. Hat ein Bot keinen Wert zu diesem Tag, gilt der letzte bekannte. Status, Stopp-Datum und Fees lassen sich direkt in der Tabelle ändern.</p>
     <div class="scroll"><table>
       <thead><tr><th>Markt</th><th>Konto</th><th>Status</th><th>Start</th><th>Stopp</th><th class="num">Pool</th><th>Range</th><th class="num">Kurs</th><th class="num" title="Laut PerpPilot">Net Fees</th><th class="num" title="Realisierter PnL minus Handelsgebühren, laut Exchange">Realisiert</th><th class="num">uPnL</th><th class="num">Funding</th><th class="num">Netto</th><th class="num">Netto/Pool</th><th class="num">Fee-APR</th><th>Notiz</th><th></th></tr></thead>
       <tbody id="t-body"></tbody>
@@ -204,7 +204,9 @@
       let real = null, funding = p ? p.funding || 0 : null, quelle = 'näherung', voll = false;
       if (ab) {
         const e = (s.realisiert || []).filter((x) => x.konto === b.konto && norm(x.markt) === norm(b.markt) && (!b.start || x.tag >= b.start) && x.tag <= bis);
-        real = r2(e.reduce((a, x) => a + x.pnl - x.fee, 0)); funding = r2(e.reduce((a, x) => a + x.funding, 0));
+        real = r2(e.reduce((a, x) => a + x.pnl - x.fee, 0));
+        // Lighter liefert keine Funding-Historie → Funding der offenen Position verwenden
+        funding = (s.realisiertOhneFunding || {})[b.konto] ? (p ? p.funding || 0 : 0) : r2(e.reduce((a, x) => a + x.funding, 0));
         quelle = 'exchange'; voll = !!b.start && b.start >= ab;
       }
       let netto = null;
