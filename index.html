@@ -71,7 +71,7 @@
 <body>
 <div class="wrap">
   <header>
-    <div class="head"><h1>DeFi P/L-Tracker</h1><span><a class="btn2" href="bestaende.html">Bestände →</a> <a class="btn2" href="bots.html">Bots →</a></span></div>
+    <div class="head"><h1>DeFi P/L-Tracker</h1></div>
     <p class="lede" id="lede"></p>
   </header>
 
@@ -158,14 +158,10 @@
       <div class="fields" style="margin-top:10px">
         <label><span>1 € = … $</span><input type="number" id="kurs" step="0.0001" min="0.1" inputmode="decimal"></label>
       </div>
-      <h2 style="margin-top:20px">Daten sichern</h2>
-      <p class="hint">Die Einträge liegen nur in diesem Browser auf diesem Gerät. Exportiere regelmäßig eine Sicherung, z. B. nach <code>web3-universe/auswertungen/</code>.</p>
+      <h2 style="margin-top:20px">Daten</h2>
+      <p class="hint">Laden und Sichern geht oben in der Leiste: <b>„Datei laden“</b> erkennt Stichtag-Datei oder Sicherung selbst (oder Datei einfach auf die Seite ziehen), <b>„Sicherung speichern“</b> lädt alles als JSON herunter. Die Daten liegen nur in diesem Browser.</p>
       <div class="actions" style="margin-top:10px">
-        <button class="btn2" type="button" id="exp-json">Sicherung exportieren (JSON)</button>
         <button class="btn2" type="button" id="exp-csv">Verlauf als CSV</button>
-        <label class="btn2" style="display:inline-block">Sicherung importieren<input type="file" id="imp" accept=".json,application/json" hidden></label>
-        <label class="btn2" style="display:inline-block" title="Fügt Stände, Bestände und Buchungen aus einer Stichtag-Datei hinzu, ohne andere Daten zu überschreiben">Stichtag ergänzen<input type="file" id="imp-tag" accept=".json,application/json" hidden></label>
-        <p class="msg" id="io-msg"></p>
       </div>
     </div>
   </section>
@@ -516,7 +512,6 @@
     const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text], { type })); a.download = name;
     document.body.append(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 500);
   }
-  $('exp-json').addEventListener('click', () => download(`pl-sicherung-${today()}.json`, JSON.stringify({ version: 2, ...state }, null, 2), 'application/json'));
   $('exp-csv').addEventListener('click', () => {
     const q = (s) => `"${String(s ?? '').replace(/"/g, '""')}"`;
     const lines = ['datum,wallet,konto,wert_usd,netto_zugeflossen_usd,pl_usd,upnl_usd,fees_usd,funding_usd,notiz',
@@ -524,84 +519,6 @@
         return [s.datum, q(k.wallet), q(k.name), s.wert, n, r2(s.wert - n), s.upnl ?? '', s.fees ?? '', s.funding ?? '', q(s.notiz)].join(','); })];
     download(`pl-verlauf-${today()}.csv`, lines.join('\n'), 'text/csv');
   });
-  $('imp').addEventListener('change', async (e) => {
-    const file = e.target.files[0]; if (!file) return;
-    try {
-      const s = migrate(JSON.parse(await file.text()));
-      if (!s) throw new Error();
-      state = s; save(); render();
-      msg('io-msg', `Importiert: ${s.konten.length} Konten, ${s.staende.length} Stände, ${s.flows.length} Buchungen, ${s.bestaende.length} Bestandspositionen, ${s.bots.length} Bots.`, true);
-    } catch { msg('io-msg', 'Die Datei ist keine gültige Sicherung dieses Trackers.'); }
-    e.target.value = '';
-  });
-
-  // Stichtag ergänzen: fügt hinzu bzw. ersetzt nur, was in der Datei steht (je Konto und Datum)
-  function mergeStichtag(cur, add) {
-    const arr = (x) => (Array.isArray(x) ? x : []);
-    const out = { ...cur, konten: [...cur.konten], staende: [...cur.staende], flows: [...cur.flows], bestaende: [...arr(cur.bestaende)], bots: [...arr(cur.bots)], botStaende: [...arr(cur.botStaende)] };
-    const n = { konten: 0, staende: 0, bestaende: 0, flows: 0, doppelt: 0, bots: 0, botWerte: 0 };
-    for (const k of arr(add.konten)) if (k && k.id && !out.konten.some((x) => x.id === k.id)) { out.konten.push({ id: k.id, wallet: String(k.wallet || ''), name: String(k.name || k.id) }); n.konten++; }
-    const known = new Set(out.konten.map((k) => k.id));
-    const fehlt = new Set();
-    const okRow = (r) => {
-      if (!r || !/^\d{4}-\d{2}-\d{2}$/.test(r.datum)) return false;
-      if (!known.has(r.konto)) { if (r.konto) fehlt.add(r.konto); return false; }
-      return true;
-    };
-    for (const st of arr(add.staende)) {
-      if (!okRow(st) || !isFinite(+st.wert)) continue;
-      out.staende = out.staende.filter((x) => !(x.konto === st.konto && x.datum === st.datum));
-      out.staende.push({ id: st.id || uid(), datum: st.datum, konto: st.konto, wert: r2(+st.wert), upnl: numOrNull(st.upnl), fees: numOrNull(st.fees), funding: numOrNull(st.funding), notiz: String(st.notiz || '') });
-      n.staende++;
-    }
-    const neu = arr(add.bestaende).filter((b) => okRow(b) && isFinite(+b.wert));
-    const keys = new Set(neu.map((b) => b.konto + '|' + b.datum));
-    out.bestaende = out.bestaende.filter((b) => !keys.has(b.konto + '|' + b.datum));
-    for (const b of neu) { out.bestaende.push({ ...b, id: b.id || uid(), wert: r2(+b.wert) }); n.bestaende++; }
-    const sig = (f) => [f.datum, f.art, f.konto, f.ziel || '', r2(+f.betrag)].join('|');
-    const have = new Set(out.flows.map(sig));
-    for (const f of arr(add.flows)) {
-      if (!okRow(f) || !(+f.betrag > 0) || !['Einzahlung', 'Auszahlung', 'Altbestand', 'Umbuchung'].includes(f.art)) continue;
-      if (f.art === 'Umbuchung' && !known.has(f.ziel)) { fehlt.add(f.ziel); continue; }
-      if (have.has(sig(f))) {
-        const ex = out.flows.find((x) => sig(x) === sig(f));
-        if (ex && (f.airdrop !== undefined && !!f.airdrop !== !!ex.airdrop || (f.notiz && f.notiz !== ex.notiz))) {
-          out.flows = out.flows.map((x) => (x === ex ? { ...x, airdrop: !!f.airdrop || undefined, notiz: f.notiz ? String(f.notiz) : x.notiz } : x)); n.aktualisiert = (n.aktualisiert || 0) + 1;
-        } else n.doppelt++;
-        continue;
-      }
-      const e = { id: f.id || uid(), datum: f.datum, art: f.art, konto: f.konto, betrag: r2(+f.betrag), notiz: String(f.notiz || '') };
-      if (f.art === 'Umbuchung') e.ziel = f.ziel; else e.eur = numOrNull(f.eur);
-      if (f.art === 'Altbestand' && f.airdrop) e.airdrop = true;
-      out.flows.push(e); have.add(sig(f)); n.flows++;
-    }
-    for (const b of arr(add.bots)) {
-      if (!b || !b.id || !b.markt || !known.has(b.konto)) { if (b && b.konto && !known.has(b.konto)) fehlt.add(b.konto); continue; }
-      out.bots = out.bots.filter((x) => x.id !== b.id).concat({ ...b }); n.bots++;
-    }
-    const botIds = new Set(out.bots.map((b) => b.id));
-    for (const w of arr(add.botStaende)) {
-      if (!w || !/^\d{4}-\d{2}-\d{2}$/.test(w.datum) || !botIds.has(w.bot)) continue;
-      out.botStaende = out.botStaende.filter((x) => !(x.bot === w.bot && x.datum === w.datum)).concat({ id: w.id || uid(), datum: w.datum, bot: w.bot, fees: numOrNull(w.fees) }); n.botWerte++;
-    }
-    return { out, n, fehlt: [...fehlt] };
-  }
-  $('imp-tag').addEventListener('change', async (e) => {
-    const file = e.target.files[0]; if (!file) return;
-    try {
-      const add = JSON.parse(await file.text());
-      if (!add || typeof add !== 'object') throw new Error();
-      const { out, n, fehlt } = mergeStichtag(state, add);
-      if (!n.staende && !n.bestaende && !n.flows && !n.konten && !n.bots && !n.botWerte && !n.aktualisiert) {
-        msg('io-msg', fehlt.length ? `Nichts übernommen – unbekannte Konten: ${fehlt.join(', ')}` : 'Die Datei enthält nichts Neues.');
-      } else {
-        state = out; save(); render();
-        msg('io-msg', `Ergänzt: ${n.staende} Stände, ${n.bestaende} Bestandspositionen, ${n.flows} Buchungen${n.konten ? `, ${n.konten} Konten` : ''}${n.bots || n.botWerte ? `, ${n.bots} Bots, ${n.botWerte} Bot-Werte` : ''}${n.aktualisiert ? `, ${n.aktualisiert} Buchungen aktualisiert` : ''}${n.doppelt ? ` (${n.doppelt} Buchungen waren schon vorhanden)` : ''}${fehlt.length ? ` – übersprungen, unbekannte Konten: ${fehlt.join(', ')}` : ''}.`, !fehlt.length);
-      }
-    } catch { msg('io-msg', 'Die Datei ist keine gültige Stichtag-Datei.'); }
-    e.target.value = '';
-  });
-
   // Änderungen aus einem anderen Tab (z. B. Bestände-Seite) übernehmen
   window.addEventListener('storage', (e) => {
     if (e.key !== KEY || !e.newValue) return;
@@ -612,5 +529,6 @@
   syncArt(); render();
 })();
 </script>
+<script src="daten.js"></script>
 </body>
 </html>
