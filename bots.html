@@ -271,7 +271,7 @@
     const aktiv = rows.filter((r) => r.b.status === 'aktiv'), out = aktiv.filter((r) => r.lage && r.lage !== 'in');
     const ohneFees = aktiv.filter((r) => r.feesDatum !== sel).length;
 
-    $('lede').textContent = rows.length ? `Stichtag ${day(sel)}: ${aktiv.length} aktive, ${rows.filter((r) => r.b.status === 'gestoppt').length} gestoppte (Position offen), ${rows.filter((r) => r.b.status === 'abgeschlossen').length} abgeschlossene Bots.${ohneFees ? ` Bei ${ohneFees} aktiven Bots fehlen die Fees zu diesem Tag – es gilt der letzte bekannte Wert.` : ''}` : 'Noch keine Bots angelegt. Importiere die Bot-Liste über „Stichtag ergänzen“ auf der P/L-Seite oder lege unten Bots an.';
+    $('lede').textContent = rows.length ? `Stichtag ${day(sel)}: ${aktiv.length} aktive, ${rows.filter((r) => r.b.status === 'gestoppt').length} gestoppte (Position offen), ${rows.filter((r) => r.b.status === 'abgeschlossen' && !r.b.manuell).length} abgeschlossene Bots${rows.some((r) => r.b.manuell) ? `, ${rows.filter((r) => r.b.manuell).length === 1 ? '1 manueller Trade' : rows.filter((r) => r.b.manuell).length + ' manuelle Trades'} (Ergebnis ${usdS.format(r2(rows.filter((r) => r.b.manuell).reduce((a, r) => a + (r.netto || 0), 0)))})` : ''}.${ohneFees ? ` Bei ${ohneFees} aktiven Bots fehlen die Fees zu diesem Tag – es gilt der letzte bekannte Wert.` : ''}` : 'Noch keine Bots angelegt. Importiere die Bot-Liste über „Stichtag ergänzen“ auf der P/L-Seite oder lege unten Bots an.';
 
     const kp = $('kpis'); kp.replaceChildren();
     const tile = (label, big, sub, cls) => { const c = el('article', 'card'); c.append(el('div', 'label', label), el('div', 'big ' + (cls || ''), big), el('div', 'sub', sub)); kp.append(c); };
@@ -306,9 +306,9 @@
 
     // Tabelle
     const tb = $('t-body'); tb.replaceChildren();
-    const groups = [['aktiv', 'Aktiv'], ['gestoppt', 'Gestoppt – Position noch offen'], ['spot', 'Gestoppt – fortgeführt als Spot'], ['abgeschlossen', 'Abgeschlossen']];
+    const groups = [['aktiv', 'Aktiv'], ['gestoppt', 'Gestoppt – Position noch offen'], ['spot', 'Gestoppt – fortgeführt als Spot'], ['abgeschlossen', 'Abgeschlossen'], ['manuell', 'Manuelle Trades (kein Bot)']];
     for (const [st, title] of groups) {
-      const g = rows.filter((r) => r.b.status === st).sort((a, b) => (a.netto ?? a.fees ?? 0) - (b.netto ?? b.fees ?? 0));
+      const g = rows.filter((r) => (st === 'manuell' ? !!r.b.manuell : r.b.status === st && !r.b.manuell)).sort((a, b) => (a.netto ?? a.fees ?? 0) - (b.netto ?? b.fees ?? 0));
       if (!g.length) continue;
       const gr = el('tr', 'grp'); const gt = el('td', '', `${title} (${g.length})`); gt.colSpan = 20; gr.append(gt); tb.append(gr);
       for (const r of g) {
