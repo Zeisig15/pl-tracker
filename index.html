@@ -62,6 +62,11 @@
   .del { font: inherit; font-size: 12px; border: 1px solid var(--line); background: transparent; color: var(--muted); border-radius: 6px; padding: 2px 8px; cursor: pointer; }
   .del.armed { border-color: var(--bad); color: var(--bad); }
   .empty { color: var(--muted); margin: 8px 0 0; }
+  .split { display: flex; height: 10px; border-radius: 5px; overflow: hidden; background: var(--grid); margin: 12px 0 4px; }
+  .split span { display: block; height: 100%; }
+  .split .sb { background: var(--warn); } .split .sr { background: var(--bad); } .split .sg { background: var(--good); }
+  .legend { display: flex; gap: 14px; flex-wrap: wrap; font-size: 12px; color: var(--muted); }
+  .legend i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 5px; vertical-align: -1px; }
   .notes { margin: 0; padding-left: 18px; font-size: 13px; }
   button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px solid var(--c0); outline-offset: 1px; }
   details summary { cursor: pointer; color: var(--muted); }
@@ -80,8 +85,8 @@
 
   <section class="card">
     <h2>Konten</h2>
-    <p class="hint">P/L je Konto = letzter Stand − netto zugeflossenes Geld (Einzahlungen und Umbuchungen hinein, minus Auszahlungen und Umbuchungen hinaus).</p>
-    <div class="scroll"><table><thead><tr><th>Konto</th><th>Stand vom</th><th class="num">Wert</th><th class="num">Netto zugeflossen</th><th class="num">P/L</th><th class="num">P/L %</th><th class="num">uPnL</th><th class="num">Fees</th><th class="num">Funding</th></tr></thead><tbody id="k-body"></tbody></table></div>
+    <p class="hint">P/L je Konto = letzter Stand − netto zugeflossenes Geld (Einzahlungen und Umbuchungen hinein, minus Auszahlungen und Umbuchungen hinaus). <b>Buch</b> = steckt in noch gehaltenen Positionen und kommt zurück, wenn die Kurse zum Einstand zurückkehren. <b>Realisiert</b> = endgültig.</p>
+    <div class="scroll"><table><thead><tr><th>Konto</th><th>Stand vom</th><th class="num">Wert</th><th class="num">Netto zugeflossen</th><th class="num">P/L</th><th class="num">P/L %</th><th class="num" title="Offene Positionen: Perp-uPnL + Spot-Wert − Einstand (fortgeführte Bot-Positionen gegen den ursprünglichen Einstand)">davon Buch</th><th class="num" title="P/L − Buch: geschlossene Gewinne/Verluste, Gebühren, Funding, verdiente Fees">davon realisiert</th><th class="num">Fees</th><th class="num">Funding</th></tr></thead><tbody id="k-body"></tbody></table></div>
   </section>
 
   <section class="card">
@@ -93,38 +98,6 @@
       </div>
     </div>
     <div class="chart" id="chart"></div>
-  </section>
-
-  <section class="grid2">
-    <form class="card" id="form-stand" autocomplete="off">
-      <h2>Stand erfassen</h2>
-      <p class="hint">Kontowert in USD, direkt vom Exchange abgelesen: Perp-Saldo inkl. uPnL <b>plus Spot-Bestände</b>, Main- und Subkonten zusammen. Nicht die „Equity“ aus PerpPilot – dort fehlen Spot und manche Konten. uPnL, Fees und Funding sind optional und nur zur Info.</p>
-      <div class="fields">
-        <label><span>Datum</span><input type="date" id="s-datum" required></label>
-        <label class="wide"><span>Konto</span><select id="s-konto" class="konto-select"></select></label>
-        <label><span>Wert (USD)</span><input type="number" id="s-wert" step="0.01" min="0" inputmode="decimal" required></label>
-        <label><span>uPnL (USD)</span><input type="number" id="s-upnl" step="0.01" inputmode="decimal"></label>
-        <label><span>Fees (USD)</span><input type="number" id="s-fees" step="0.01" inputmode="decimal"></label>
-        <label><span>Funding (USD)</span><input type="number" id="s-funding" step="0.01" inputmode="decimal"></label>
-        <label class="wide"><span>Notiz (optional)</span><input type="text" id="s-notiz" maxlength="200"></label>
-      </div>
-      <div class="actions"><button class="btn" type="submit">Stand speichern</button><p class="msg" id="s-msg"></p></div>
-    </form>
-    <form class="card" id="form-flow" autocomplete="off">
-      <h2>Buchung erfassen</h2>
-      <p class="hint"><b>Einzahlung/Auszahlung</b>: Geld von außen (z. B. Börse) herein oder hinaus – zählt als Kapital. <b>Altbestand eingebracht</b>: Coins, die du schon vorher hattest, zum Wert am Tag der Einbringung – zählt ebenfalls als Kapital. <b>Umbuchung</b>: zwischen deinen eigenen Konten (z. B. Wallets → Lighter) – ändert den Gesamt-P/L nicht.</p>
-      <div class="fields">
-        <label><span>Datum</span><input type="date" id="f-datum" required></label>
-        <label><span>Art</span><select id="f-art"><option>Einzahlung</option><option>Auszahlung</option><option value="Altbestand">Altbestand eingebracht</option><option>Umbuchung</option></select></label>
-        <label class="wide"><span id="f-konto-l">Konto</span><select id="f-konto" class="konto-select"></select></label>
-        <label class="wide" id="f-ziel-wrap" hidden><span>Nach Konto</span><select id="f-ziel" class="konto-select"></select></label>
-        <label><span>Betrag (USD)</span><input type="number" id="f-betrag" step="0.01" min="0.01" inputmode="decimal" required></label>
-        <label id="f-eur-wrap"><span>Betrag (EUR, optional)</span><input type="number" id="f-eur" step="0.01" min="0" inputmode="decimal"></label>
-        <label id="f-air-wrap" hidden style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="f-air" style="width:auto"><span>Airdrop (ohne Kaufpreis)</span></label>
-        <label class="wide"><span>Notiz (optional)</span><input type="text" id="f-notiz" maxlength="200"></label>
-      </div>
-      <div class="actions"><button class="btn" type="submit">Buchung speichern</button><p class="msg" id="f-msg"></p></div>
-    </form>
   </section>
 
   <section class="card">
@@ -141,16 +114,9 @@
 
   <section class="grid2">
     <div class="card">
-      <h2>Konten verwalten</h2>
+      <h2>Konten</h2>
+      <p class="hint">Neue Konten, Stände und Buchungen kommen per Datei (oben „Datei laden“). Ein Konto ohne Einträge lässt sich hier entfernen.</p>
       <div class="scroll"><table><tbody id="kv-body"></tbody></table></div>
-      <form id="form-konto" autocomplete="off" style="margin-top:12px">
-        <div class="fields">
-          <label><span>Wallet</span><input type="text" id="k-wallet" list="wallet-list" maxlength="40" required></label>
-          <label><span>Kontoname</span><input type="text" id="k-name" maxlength="40" required></label>
-        </div>
-        <datalist id="wallet-list"></datalist>
-        <div class="actions"><button class="btn2" type="submit">Konto hinzufügen</button><p class="msg" id="k-msg"></p></div>
-      </form>
     </div>
     <div class="card">
       <h2>EUR-Umrechnung</h2>
@@ -169,6 +135,7 @@
   <details>
     <summary>So wird gerechnet</summary>
     <p><b>Gesamt-P/L</b> = Summe der jeweils letzten Stände aller Konten − netto eingebrachtes Kapital (Einzahlungen + Altbestände − Auszahlungen; Umbuchungen heben sich auf).</p>
+    <p><b>Buch vs. realisiert</b>: Buch = Summe aus Perp-uPnL und (Spot-Wert − Einstand) aller Bestände zum letzten Stand des Kontos. Wurde eine Bot-Position geschlossen und als Spot weitergehalten („fortgeführt als Spot“), zählt der Kursverlust gegenüber dem <i>ursprünglichen</i> Bot-Einstand ebenfalls als Buch – beim Konto, auf dem der Bot lief. Realisiert = P/L − Buch: geschlossene Verluste/Gewinne, Gebühren, Funding und verdiente Fees. Spot-Bestände ohne Einstand (z. B. Airdrop-Token, Stablecoins) zählen nicht zum Buch.</p>
     <p><b>P/L in EUR</b> = Gesamtwert ÷ aktueller Kurs − netto eingezahlte Euro. Nur verfügbar, wenn jede Ein-/Auszahlung einen EUR-Betrag hat.</p>
     <p><b>Wallet-Summen</b> fassen alle Konten einer Wallet zusammen; Umbuchungen innerhalb der Wallet heben sich auf. Für ein korrektes Ergebnis sollte jedes Konto einen Stand zum selben Stichtag haben.</p>
   </details>
@@ -251,6 +218,39 @@
   const staendeSorted = () => [...state.staende].sort((a, b) => (a.datum < b.datum ? -1 : a.datum > b.datum ? 1 : 0));
   function lastStand(id, d) { let s = null; for (const x of staendeSorted()) if (x.konto === id && (!d || x.datum <= d)) s = x; return s; }
 
+  // Aufteilung P/L in Buch (offene Positionen) und realisiert, je Konto zum letzten Stand bis d
+  const STABLE = new Set(['USDC', 'USDG', 'USDT', 'USDE', 'DAI', 'USDH']);
+  function buchSplit(d) {
+    const bes = Array.isArray(state.bestaende) ? state.bestaende : [];
+    const res = {};
+    for (const k of state.konten) {
+      const st = lastStand(k.id, d); if (!st) continue;
+      const rows = bes.filter((b) => b.konto === k.id && b.datum === st.datum);
+      const r = { buch: 0, fort: 0, fortInfo: [], bestand: rows.length > 0, ohne: [] };
+      for (const b of rows) {
+        if (b.typ === 'Perp') r.buch += +b.upnl || 0;
+        else if (b.typ === 'Spot') {
+          if (b.einstand !== null && b.einstand !== undefined) r.buch += b.wert - b.einstand;
+          else if (!STABLE.has(String(b.asset).toUpperCase()) && Math.abs(b.wert) >= 10) r.ohne.push(b.asset);
+        }
+      }
+      res[k.id] = r;
+    }
+    // fortgeführt als Spot: Kursverlust ggü. ursprünglichem Bot-Einstand → Buch beim Ursprungskonto
+    for (const bot of Array.isArray(state.bots) ? state.bots : []) {
+      const sp = bot.spot;
+      if (bot.status !== 'spot' || !sp || !(sp.menge > 0) || !(sp.einstand > 0) || (bot.stop && bot.stop > d) || !res[bot.konto]) continue;
+      const st = lastStand(sp.konto, d); if (!st) continue;
+      const row = bes.find((b) => b.konto === sp.konto && b.datum === st.datum && b.typ === 'Spot' && String(b.asset).toUpperCase() === String(sp.asset).toUpperCase() && b.einstand > 0 && b.menge > 0);
+      if (!row) continue;
+      const kauf = sp.kaufkurs > 0 ? sp.kaufkurs : row.einstand / row.menge;
+      const adj = Math.min(sp.menge, row.menge) * (kauf - sp.einstand);
+      res[bot.konto].fort += adj; res[bot.konto].fortInfo.push(`${sp.asset} ${usdS.format(r2(adj))} (auf ${kName(sp.konto)})`);
+    }
+    for (const id in res) { res[id].buch = r2(res[id].buch); res[id].fort = r2(res[id].fort); res[id].summe = r2(res[id].buch + res[id].fort); }
+    return res;
+  }
+
   function timeline() {
     const dates = [...new Set(state.staende.map((s) => s.datum))].sort();
     return dates.map((d) => {
@@ -291,6 +291,8 @@
       })(),
     ]));
     box.append(kpiEur(eurInfo, ne));
+    const split = buchSplit(d);
+    if (last) box.append(kpiSplit(last, split));
     for (const w of wallets()) {
       const ks = state.konten.filter((k) => k.wallet === w);
       let wert = 0, netto = 0, has = false;
@@ -302,39 +304,72 @@
     // Konten-Tabelle
     const kb = $('k-body'); kb.replaceChildren();
     for (const w of wallets()) {
-      const g = el('tr', 'grp'); const gtd = el('td', '', w); gtd.colSpan = 9; g.append(gtd); kb.append(g);
+      const g = el('tr', 'grp'); const gtd = el('td', '', w); gtd.colSpan = 10; g.append(gtd); kb.append(g);
       for (const k of state.konten.filter((x) => x.wallet === w)) {
         const s = lastStand(k.id), tr = el('tr');
         const netto = nettoKonto(k.id, s ? s.datum : '9999-12-31');
         if (!s) {
-          tr.append(el('td', '', k.name), el('td', 'note', 'noch kein Stand'), el('td', 'num', '—'), el('td', 'num', usd.format(netto)), ...Array.from({ length: 5 }, () => el('td', 'num', '—')));
+          tr.append(el('td', '', k.name), el('td', 'note', 'noch kein Stand'), el('td', 'num', '—'), el('td', 'num', usd.format(netto)), ...Array.from({ length: 6 }, () => el('td', 'num', '—')));
           if (netto !== 0) warn.push(`${kName(k.id)}: Geld zugeflossen, aber noch kein Stand erfasst – der Gesamt-P/L ist dadurch zu niedrig.`);
         } else {
           const pl = r2(s.wert - netto);
           if (last && s.datum < last.datum) warn.push(`${kName(k.id)}: letzter Stand vom ${day(s.datum)}, älter als der Stichtag ${day(last.datum)}.`);
           tr.append(el('td', '', k.name), el('td', '', day(s.datum)), el('td', 'num', usd.format(s.wert)), el('td', 'num', usd.format(netto)),
             el('td', 'num ' + sign(pl), usdS.format(pl)), el('td', 'num', fmtPct(pctOf(pl, netto))),
-            el('td', 'num', opt(s.upnl)), el('td', 'num', opt(s.fees)), el('td', 'num', opt(s.funding)));
+            ...(() => {
+              const sp = split[k.id];
+              if (!sp || (!sp.bestand && !sp.fort)) return [el('td', 'num', '—'), el('td', 'num', '—')];
+              const bTd = el('td', 'num ' + sign(sp.summe), usdS.format(sp.summe));
+              const tip = [`Offene Positionen auf diesem Konto: ${usdS.format(sp.buch)}`];
+              if (sp.fort) tip.push(`fortgeführt als Spot: ${sp.fortInfo.join(', ')}`);
+              if (sp.ohne.length) tip.push(`ohne Einstand (nicht im Buch): ${sp.ohne.join(', ')}`);
+              bTd.title = tip.join(' · '); if (sp.fort || sp.ohne.length) bTd.textContent += ' *';
+              const rl = r2(pl - sp.summe);
+              return [bTd, el('td', 'num ' + sign(rl), usdS.format(rl))];
+            })(),
+            el('td', 'num', opt(s.fees)), el('td', 'num', opt(s.funding)));
         }
         kb.append(tr);
       }
     }
+    for (const k of state.konten) { const sp = split[k.id], st = lastStand(k.id, d); if (sp && !sp.bestand && st && Math.abs(st.wert) >= 10) warn.push(`${kName(k.id)}: keine Bestände zum ${day(st.datum)} – die Aufteilung Buch/realisiert zählt dort alles als realisiert.`); }
     if (last && !state.kurs) warn.push('Für den P/L in EUR fehlt der aktuelle Kurs (unten bei „EUR-Umrechnung“).');
     if (state.flows.some((f) => extern(f) && (f.eur === null || f.eur === undefined))) warn.push('Nicht jede Ein-/Auszahlung hat einen EUR-Betrag – der P/L in EUR wird daher nicht berechnet.');
     $('warnings').replaceChildren(...warn.map((t) => el('li', '', t))); $('warnings').hidden = !warn.length;
 
     // Lede
     const lede = $('lede'); lede.replaceChildren();
-    if (!last) lede.append(`Noch keine Stände erfasst. Netto eingezahlt bisher: ${usd.format(ne.usd)}${ne.eur !== null ? ' / ' + eur.format(ne.eur) : ''}. Trag unten die aktuellen Kontowerte ein.`);
+    if (!last) lede.append(`Noch keine Stände erfasst. Netto eingezahlt bisher: ${usd.format(ne.usd)}${ne.eur !== null ? ' / ' + eur.format(ne.eur) : ''}. Lade oben eine Stichtag-Datei.`);
     else {
       const b = (t, c) => el('b', c, t);
       lede.append('Insgesamt ', b(usdS.format(last.pl), sign(last.pl)), ' (', b(fmtPct(last.pct)), ') auf ', b(usd.format(last.netto)), ' netto eingezahltes Kapital');
       if (eurInfo) lede.append(', in Euro ', b(eurS.format(eurInfo.pl), sign(eurInfo.pl)), ' auf ', b(eur.format(eurInfo.netto)));
-      lede.append('. Stichtag: ', b(day(last.datum)), '.');
+      const bu = r2(Object.values(split).reduce((a, r) => a + r.summe, 0));
+      lede.append('. Davon Buch ', b(usdS.format(bu), sign(bu)), ' (offene Positionen), realisiert ', b(usdS.format(r2(last.pl - bu)), sign(last.pl - bu)), '. Stichtag: ', b(day(last.datum)), '.');
     }
 
     renderChart(tl); renderTables(); renderKonten();
     $('kurs').value = state.kurs ?? '';
+  }
+
+  function kpiSplit(last, split) {
+    const buch = r2(Object.values(split).reduce((a, r) => a + r.summe, 0)), real = r2(last.pl - buch);
+    const c = el('article', 'card');
+    const h = el('div', 'head'); h.append(el('span', 'label', 'Davon'), el('span', 'label', 'Buch / realisiert'));
+    const big = el('div', 'big ' + sign(real)); big.textContent = usdS.format(real); big.title = 'Realisiert – endgültig';
+    c.append(h, big, el('div', 'pct', 'endgültig realisiert'));
+    const neg = [buch, real].filter((v) => v < 0).reduce((a, v) => a - v, 0) || 1;
+    const bar = el('div', 'split'); bar.setAttribute('role', 'img'); bar.setAttribute('aria-label', `Buch ${usdS.format(buch)}, realisiert ${usdS.format(real)}`);
+    for (const [v, cls] of [[buch, 'sb'], [real, 'sr']]) if (v < 0) { const sp = el('span', cls); sp.style.width = (-v / neg * 100) + '%'; bar.append(sp); }
+    if (buch < 0 || real < 0) c.append(bar);
+    const lg = el('div', 'legend');
+    const li = (cls, t) => { const x = el('span'); const i = el('i'); i.className = ''; i.style.background = cls; x.append(i, t); return x; };
+    lg.append(li('var(--warn)', 'Buch'), li('var(--bad)', 'realisiert')); if (buch < 0 || real < 0) c.append(lg);
+    const dl = el('dl'); const add = (k, v, cls) => dl.append(el('dt', '', k), el('dd', cls || '', v));
+    add('Buch (offene Positionen)', usdS.format(buch), sign(buch));
+    add('Realisiert', usdS.format(real), sign(real));
+    add('Anteil Buch', last.pl < 0 && buch < 0 ? `${Math.round(Math.min(100, buch / last.pl * 100))} %` : '—');
+    c.append(dl); return c;
   }
 
   function kpiEur(r, ne) {
@@ -437,16 +472,6 @@
     }));
   }
   function renderKonten() {
-    document.querySelectorAll('.konto-select').forEach((sel) => {
-      const cur = sel.value; sel.replaceChildren();
-      for (const w of wallets()) {
-        const g = document.createElement('optgroup'); g.label = w;
-        for (const k of state.konten.filter((x) => x.wallet === w)) { const o = el('option', '', `${k.wallet} · ${k.name}`); o.value = k.id; g.append(o); }
-        sel.append(g);
-      }
-      if (cur && konto(cur)) sel.value = cur;
-    });
-    $('wallet-list').replaceChildren(...wallets().map((w) => { const o = el('option'); o.value = w; return o; }));
     $('kv-body').replaceChildren(...state.konten.map((k) => {
       const used = state.staende.some((s) => s.konto === k.id) || state.flows.some((f) => f.konto === k.id || f.ziel === k.id);
       const tr = el('tr'), act = el('td', 'num');
@@ -457,48 +482,6 @@
     }));
   }
 
-  const msg = (id, text, ok) => { const p = $(id); p.textContent = text; p.className = 'msg ' + (ok ? 'good' : 'bad'); };
-  const okDate = (s) => /^\d{4}-\d{2}-\d{2}$/.test(s);
-  const failSave = 'Nicht gespeichert: Der Browser blockiert den lokalen Speicher.';
-  $('s-datum').value = today(); $('f-datum').value = today();
-
-  $('form-stand').addEventListener('submit', (e) => {
-    e.preventDefault();
-    const datum = $('s-datum').value, wert = Number($('s-wert').value), k = $('s-konto').value;
-    if (!okDate(datum) || $('s-wert').value === '' || !(wert >= 0) || !konto(k)) return msg('s-msg', 'Bitte Datum, Konto und einen Wert ab 0 eingeben.');
-    const dup = state.staende.find((s) => s.konto === k && s.datum === datum);
-    const entry = { id: dup ? dup.id : uid(), datum, konto: k, wert: r2(wert), upnl: numOrNull($('s-upnl').value), fees: numOrNull($('s-fees').value), funding: numOrNull($('s-funding').value), notiz: $('s-notiz').value.trim() };
-    state.staende = state.staende.filter((s) => s !== dup).concat(entry);
-    msg('s-msg', save() ? (dup ? 'Stand für diesen Tag ersetzt.' : 'Gespeichert.') : failSave, true);
-    ['s-wert', 's-upnl', 's-fees', 's-funding', 's-notiz'].forEach((id) => { $(id).value = ''; });
-    render();
-  });
-
-  const syncArt = () => { const u = $('f-art').value === 'Umbuchung'; $('f-ziel-wrap').hidden = !u; $('f-eur-wrap').hidden = u; $('f-air-wrap').hidden = $('f-art').value !== 'Altbestand'; $('f-konto-l').textContent = u ? 'Von Konto' : 'Konto'; };
-  $('f-art').addEventListener('change', syncArt);
-  $('form-flow').addEventListener('submit', (e) => {
-    e.preventDefault();
-    const datum = $('f-datum').value, betrag = Number($('f-betrag').value), art = $('f-art').value, k = $('f-konto').value, ziel = $('f-ziel').value;
-    if (!okDate(datum) || !(betrag > 0) || !konto(k)) return msg('f-msg', 'Bitte Datum, Konto und einen Betrag über 0 eingeben.');
-    if (art === 'Umbuchung' && (!konto(ziel) || ziel === k)) return msg('f-msg', 'Bei einer Umbuchung müssen Von- und Nach-Konto verschieden sein.');
-    const entry = { id: uid(), datum, art, konto: k, betrag: r2(betrag), notiz: $('f-notiz').value.trim() };
-    if (art === 'Altbestand' && $('f-air').checked) entry.airdrop = true;
-    if (art === 'Umbuchung') entry.ziel = ziel; else entry.eur = numOrNull($('f-eur').value);
-    state.flows.push(entry);
-    msg('f-msg', save() ? 'Gespeichert.' : failSave, true);
-    ['f-betrag', 'f-eur', 'f-notiz'].forEach((id) => { $(id).value = ''; });
-    render();
-  });
-
-  $('form-konto').addEventListener('submit', (e) => {
-    e.preventDefault();
-    const wallet = $('k-wallet').value.trim(), name = $('k-name').value.trim();
-    if (!wallet || !name) return msg('k-msg', 'Bitte Wallet und Kontoname angeben.');
-    if (state.konten.some((k) => k.wallet === wallet && k.name === name)) return msg('k-msg', 'Dieses Konto gibt es schon.');
-    state.konten.push({ id: uid(), wallet, name });
-    msg('k-msg', save() ? 'Konto angelegt.' : failSave, true);
-    $('k-name').value = ''; render();
-  });
 
   $('kurs').addEventListener('change', () => { state.kurs = kursOrNull($('kurs').value); save(); render(); });
 
@@ -526,7 +509,7 @@
   });
 
   let rt; window.addEventListener('resize', () => { clearTimeout(rt); rt = setTimeout(() => renderChart(timeline()), 150); });
-  syncArt(); render();
+  render();
 })();
 </script>
 <script src="daten.js"></script>

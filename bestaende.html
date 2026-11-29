@@ -105,7 +105,7 @@
 
   <section class="card">
     <h2>Nach Konto</h2>
-    <p class="hint">Werte lassen sich direkt in der Tabelle ändern. „Abgleich“ vergleicht die Summe mit dem Kontostand auf der P/L-Seite zum selben Stichtag.</p>
+    <p class="hint">Werte kommen aus dem Abruf oder aus Stichtag-Dateien; kleine Korrekturen gehen direkt in der Tabelle. „Abgleich“ vergleicht die Summe mit dem Kontostand auf der P/L-Seite zum selben Stichtag.</p>
     <div class="scroll"><table>
       <thead><tr><th>Asset</th><th>Typ</th><th class="num">Menge</th><th class="num" title="Wert ÷ Menge">Kurs</th><th class="num">Wert USD</th><th class="num">Einstand</th><th class="num">PnL</th><th>Notiz</th><th></th></tr></thead>
       <tbody id="k-body"></tbody>
@@ -122,35 +122,6 @@
     </table></div>
   </section>
 
-  <section class="card">
-    <form id="form" autocomplete="off">
-      <h2>Position hinzufügen</h2>
-      <p class="hint"><b>Saldo</b>: Stablecoin-Guthaben eines Kontos (darf negativ sein, z. B. Kredit). <b>Spot</b>: gehaltene Coins/Token. <b>Perp</b>: offene Hebelposition (nur zur Info, zählt nicht zum Wert).</p>
-      <div class="fields">
-        <label><span>Datum</span><input type="date" id="f-datum" required></label>
-        <label class="wide"><span>Konto</span><select id="f-konto"></select></label>
-        <label><span>Typ</span><select id="f-typ"><option>Spot</option><option>Saldo</option><option>Perp</option></select></label>
-        <label><span>Asset / Markt</span><input type="text" id="f-asset" maxlength="20" required></label>
-        <label><span>Menge</span><input type="number" id="f-menge" step="any" inputmode="decimal"></label>
-        <label><span id="f-wert-l">Wert USD</span><input type="number" id="f-wert" step="0.01" inputmode="decimal" required></label>
-        <label id="f-einstand-w"><span>Einstand USD (optional)</span><input type="number" id="f-einstand" step="0.01" inputmode="decimal"></label>
-        <label id="f-upnl-w" hidden><span>uPnL USD</span><input type="number" id="f-upnl" step="0.01" inputmode="decimal"></label>
-        <label id="f-funding-w" hidden><span>Funding USD</span><input type="number" id="f-funding" step="0.01" inputmode="decimal"></label>
-        <label class="wide"><span>Notiz (z. B. Subkonto)</span><input type="text" id="f-notiz" maxlength="120"></label>
-      </div>
-      <div class="actions"><button class="btn" type="submit">Speichern</button><p class="msg" id="f-msg"></p></div>
-    </form>
-  </section>
-
-  <section class="card">
-    <h2>Neuer Stichtag</h2>
-    <p class="hint">Kopiert alle Positionen des gewählten Stichtags auf ein neues Datum. Danach musst du nur noch Mengen und Werte in der Tabelle anpassen.</p>
-    <div class="actions" style="margin-top:10px">
-      <input type="date" id="c-datum" style="width:auto">
-      <button class="btn2" type="button" id="copy">Stichtag kopieren</button>
-      <p class="msg" id="c-msg"></p>
-    </div>
-  </section>
 </div>
 
 <script>
@@ -219,7 +190,6 @@
     if (!sel || !dates.includes(sel)) sel = dates[0] || null;
     $('datum').replaceChildren(...dates.map((d) => { const o = el('option', '', day(d)); o.value = d; return o; }));
     if (sel) $('datum').value = sel;
-    $('f-konto').replaceChildren(...(s ? s.konten : []).map((k) => { const o = el('option', '', `${k.wallet} · ${k.name}`); o.value = k.id; return o; }));
 
     const rows = B.filter((b) => b.datum === sel);
     const val = rows.filter((b) => b.typ !== 'Perp'), perps = rows.filter((b) => b.typ === 'Perp');
@@ -291,31 +261,7 @@
     }));
   }
 
-  const syncTyp = () => { const p = $('f-typ').value === 'Perp'; $('f-einstand-w').hidden = p; $('f-upnl-w').hidden = !p; $('f-funding-w').hidden = !p; $('f-wert-l').textContent = p ? 'Notional USD' : 'Wert USD'; };
-  $('f-typ').addEventListener('change', syncTyp);
-  $('f-datum').value = today(); $('c-datum').value = today();
   const msg = (id, t, ok) => { $(id).textContent = t; $(id).className = 'msg ' + (ok ? 'good' : 'bad'); };
-
-  $('form').addEventListener('submit', (e) => {
-    e.preventDefault();
-    if (!load()) return msg('f-msg', 'Keine Daten gefunden. Öffne zuerst den P/L-Tracker.');
-    const typ = $('f-typ').value, wert = num($('f-wert').value), asset = $('f-asset').value.trim(), datum = $('f-datum').value;
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(datum) || !asset || wert === null) return msg('f-msg', 'Bitte Datum, Asset und Wert angeben.');
-    const b = { id: uid(), datum, konto: $('f-konto').value, typ, asset, menge: num($('f-menge').value), wert: r2(wert), einstand: typ === 'Perp' ? null : num($('f-einstand').value), upnl: typ === 'Perp' ? num($('f-upnl').value) : null, funding: typ === 'Perp' ? num($('f-funding').value) : null, notiz: $('f-notiz').value.trim() };
-    msg('f-msg', saveB((arr) => arr.concat(b)) ? 'Gespeichert.' : 'Nicht gespeichert.', true);
-    ['f-asset', 'f-menge', 'f-wert', 'f-einstand', 'f-upnl', 'f-funding', 'f-notiz'].forEach((id) => { $(id).value = ''; });
-    sel = datum; render();
-  });
-
-  $('copy').addEventListener('click', () => {
-    const ziel = $('c-datum').value;
-    if (!sel) return msg('c-msg', 'Es gibt noch keinen Stichtag zum Kopieren.');
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(ziel) || ziel === sel) return msg('c-msg', 'Bitte ein anderes Datum wählen.');
-    const s = load(); if ((s.bestaende || []).some((b) => b.datum === ziel)) return msg('c-msg', `Zum ${day(ziel)} gibt es schon Bestände.`);
-    const src = sel;
-    saveB((arr) => arr.concat(arr.filter((b) => b.datum === src).map((b) => ({ ...b, id: uid(), datum: ziel }))));
-    sel = ziel; msg('c-msg', `Kopiert. Jetzt Werte zum ${day(ziel)} anpassen.`, true); render();
-  });
   $('datum').addEventListener('change', () => { sel = $('datum').value; render(); });
   window.addEventListener('storage', (e) => { if (e.key === KEY) render(); });
   // ---- Hyperliquid (öffentliche Info-API, nur lesend) ----
@@ -555,7 +501,7 @@
     msg('h-msg', out.join(' · '), !out.some((x) => x.includes('Fehler')));
   });
 
-  fillHl(); syncTyp(); render();
+  fillHl(); render();
 })();
 </script>
 <script src="daten.js"></script>
