@@ -54,7 +54,7 @@
   .fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 10px; }
   label { display: grid; gap: 4px; min-width: 0; }
   label span { font-size: 12px; color: var(--muted); }
-  input, select { font: inherit; padding: 6px 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); color: var(--fg); min-width: 0; width: 100%; }
+  input, select, textarea { font: inherit; padding: 6px 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); color: var(--fg); min-width: 0; width: 100%; }
   .wide { grid-column: 1 / -1; }
   .actions { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
   .btn { font: inherit; font-weight: 600; padding: 6px 16px; border-radius: 8px; border: 1px solid var(--fg); background: var(--fg); color: var(--bg); cursor: pointer; }
@@ -93,6 +93,22 @@
       <button class="btn2" type="button" id="h-all">Alle eingerichteten Konten abrufen</button>
       <p class="msg" id="h-msg"></p>
     </div>
+  </section>
+
+  <section class="card">
+    <h2>Freies Kapital prüfen</h2>
+    <p class="hint">Zeigt je Konto den Kontowert und wie viel davon frei ist (für neue Positionen oder zum Abheben). Abgefragt werden Hyperliquid (inkl. Spot-USDC und Vaults), Lighter, Robinhood Lighter, Nado, Jupiter Perps und USDC in den Wallets auf Ethereum, Arbitrum, Base und Solana. Das ist nur eine Anzeige: Stände und Bestände bleiben unverändert. Extended lässt keine Abfragen aus dem Browser zu und fehlt deshalb. Die Adressen werden nur in diesem Browser gespeichert (nicht in der Sicherung) und nur an die jeweiligen Dienste gesendet.</p>
+    <label style="margin-top:10px"><span>Adressen (EVM 0x… und Solana), eine pro Zeile</span><textarea id="f-addr" rows="4" spellcheck="false" autocomplete="off"></textarea></label>
+    <div class="actions" style="margin-top:10px">
+      <button class="btn" type="button" id="f-go">Prüfen</button>
+      <label style="display:flex;gap:6px;align-items:center"><span>Margin-Konten markieren ab</span><input type="number" id="f-warn" value="50" min="0" max="100" step="5" style="width:72px"><span>% frei</span></label>
+      <p class="msg" id="f-msg"></p>
+    </div>
+    <div class="scroll" id="f-wrap" hidden><table>
+      <thead><tr><th>Plattform</th><th>Konto</th><th>Art</th><th class="num">Wert</th><th class="num">Frei</th><th class="num">Frei %</th><th>Hinweis</th></tr></thead>
+      <tbody id="f-body"></tbody>
+    </table></div>
+    <p class="hint" id="f-err" hidden></p>
   </section>
 
   <section class="grid4" id="kpis"></section>
@@ -499,6 +515,147 @@
     }
     sel = datum; busy(false); fillHl(); render();
     msg('h-msg', out.join(' · '), !out.some((x) => x.includes('Fehler')));
+  });
+
+  // ---- Freies Kapital prüfen (nur Anzeige, schreibt nichts in die Tracker-Daten) ----
+  const PKEY = 'web3u-pruef-adressen';
+  const NADO = 'https://api.prod.nado.xyz/gateway/v1/query', NADO_ARCHIVE = 'https://archive.prod.nado.xyz/v1';
+  const JUP = 'https://perps-api.jup.ag/v1/positions', SOL_RPC = 'https://api.mainnet-beta.solana.com';
+  const SOL_USDC = 'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v';
+  const EVM_USDC = {
+    Ethereum: ['https://ethereum-rpc.publicnode.com', '0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48'],
+    Arbitrum: ['https://arbitrum-one-rpc.publicnode.com', '0xaf88d065e77c8cC2239327C5EDb3A432268e5831'],
+    Base: ['https://base-rpc.publicnode.com', '0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913'],
+  };
+  const kurz = (a) => `${a.slice(0, 6)}…${a.slice(-4)}`;
+  const okSol = (a) => /^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(a);
+  const jget = async (name, url, body) => {
+    const r = await fetch(url, body ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : undefined);
+    if (!r.ok) throw new Error(`${name} antwortet mit HTTP ${r.status}`);
+    return r.json();
+  };
+
+  async function pHyperliquid(a) {
+    const rows = [], dexs = await hl({ type: 'perpDexs' });
+    const names = [''].concat(dexs.filter(Boolean).map((d) => d.name));
+    const states = await Promise.all(names.map((dex) => hl(dex ? { type: 'clearinghouseState', user: a, dex } : { type: 'clearinghouseState', user: a })));
+    states.forEach((cs, i) => {
+      const n = (cs.assetPositions || []).length, wert = +cs.marginSummary.accountValue;
+      if (!n && wert < 1) return;
+      rows.push({ p: 'Hyperliquid', k: kurz(a) + (names[i] ? ` (Börse ${names[i]})` : ''), art: 'margin', wert, frei: +cs.withdrawable, note: `${n} Positionen` });
+    });
+    const spot = await hl({ type: 'spotClearinghouseState', user: a });
+    const usdc = (spot.balances || []).filter((b) => b.coin === 'USDC').reduce((s, b) => s + +b.total - +(b.hold || 0), 0);
+    const andere = (spot.balances || []).filter((b) => b.coin !== 'USDC' && +b.total > 0).map((b) => ALIAS[b.coin] || b.coin);
+    if (usdc > 0.01) rows.push({ p: 'Hyperliquid Spot', k: kurz(a), art: 'wallet', wert: usdc, frei: usdc, note: 'nur USDC' + (andere.length ? ` (Spot-Bestände ${andere.join(', ')} nicht bewertet)` : '') });
+    for (const v of await hl({ type: 'userVaultEquities', user: a })) {
+      const eq = +v.equity; if (eq <= 0) continue;
+      let name = kurz(v.vaultAddress), note = '';
+      try { const d = await hl({ type: 'vaultDetails', vaultAddress: v.vaultAddress }); name = d.name || name; if (typeof d.apr === 'number') note = `APR ${pctF.format(d.apr * 100)} %`; } catch {}
+      rows.push({ p: 'Hyperliquid Vault', k: name, art: 'vault', wert: eq, frei: 0, note });
+    }
+    return rows;
+  }
+
+  async function pLighter(a) {
+    const rows = [];
+    for (const [src, base] of Object.entries(LIGHTER)) {
+      const r = await fetch(`${base}/accountsByL1Address?l1_address=${a}`), d = await r.json().catch(() => ({}));
+      if (d.code === 21100) continue; // kein Konto zu dieser Adresse
+      if (!r.ok || (d.code && d.code !== 200)) throw new Error(`${SRC_NAME[src]}: ${d.message || 'HTTP ' + r.status}`);
+      for (const sub of d.sub_accounts || []) {
+        const x = (await lget(base, `/account?by=index&value=${sub.index}`)).accounts[0];
+        const n = (x.positions || []).filter((q) => +q.position).length;
+        rows.push({ p: SRC_NAME[src], k: `${kurz(a)} ${sub.account_type === 0 ? 'Main' : 'Sub'} …${String(sub.index).slice(-4)}`, art: 'margin', wert: +(x.total_asset_value || x.collateral || 0), frei: +(x.available_balance || 0), note: `${n} Positionen` });
+      }
+    }
+    return rows;
+  }
+
+  async function pNado(a) {
+    const addr = a.toLowerCase(); let subs = [];
+    try { subs = ((await jget('Nado', NADO_ARCHIVE, { subaccounts: { address: addr } })).subaccounts || []).map((s) => [s.subaccount, s.subaccount_name, s.isolated]); } catch {}
+    // Fällt der Indexer aus, wenigstens das Standard-Subkonto abfragen (bytes32 = Adresse + Name als Hex)
+    if (!subs.some((s) => s[1] === 'default')) subs.push([addr + [...'default'].map((c) => c.charCodeAt(0).toString(16)).join('').padEnd(24, '0'), 'default', false]);
+    const rows = [];
+    for (const [sub, name, iso] of subs) {
+      const d = (await jget('Nado', `${NADO}?type=subaccount_info&subaccount=${sub}`)).data;
+      if (!d || !d.exists) continue;
+      const wert = Number(d.healths[2].health) / 1e18, frei = Math.max(Number(d.healths[0].health) / 1e18, 0);
+      const n = (d.perp_balances || []).filter((p) => Number(p.balance.amount) !== 0).length;
+      rows.push({ p: 'Nado', k: `${kurz(a)} ${iso ? 'iso P' + parseInt(name.slice(2, 18), 16) : name}`, art: iso ? 'isoliert' : 'margin', wert, frei, note: `${n} Positionen` });
+    }
+    return rows;
+  }
+
+  async function pJupiter(a) {
+    const d = await jget('Jupiter', `${JUP}?walletAddress=${a}`);
+    return (d.dataList || []).map((q) => ({ p: 'Jupiter Perps', k: `${kurz(a)} ${q.side}`, art: 'isoliert', wert: +q.value, frei: 0,
+      note: `Size ${qty.format(+q.size)} · Hebel ${pctF.format(+q.leverage)}x · Liq ${q.liquidationPrice} (Mark ${q.markPrice})` }));
+  }
+
+  async function pSolUsdc(a) {
+    const r = await jget('Solana', SOL_RPC, { jsonrpc: '2.0', id: 1, method: 'getTokenAccountsByOwner', params: [a, { mint: SOL_USDC }, { encoding: 'jsonParsed' }] });
+    if (r.error) throw new Error(`Solana: ${r.error.message}`);
+    const amt = r.result.value.reduce((s, x) => s + (+x.account.data.parsed.info.tokenAmount.uiAmount || 0), 0);
+    return amt > 0.01 ? [{ p: 'Wallet Solana', k: kurz(a), art: 'wallet', wert: amt, frei: amt, note: 'USDC' }] : [];
+  }
+
+  async function pEvmUsdc(a) {
+    const data = '0x70a08231' + a.toLowerCase().slice(2).padStart(64, '0'); // balanceOf(addr)
+    const out = await Promise.all(Object.entries(EVM_USDC).map(async ([chain, [rpc, token]]) => {
+      const r = await jget(chain, rpc, { jsonrpc: '2.0', id: 1, method: 'eth_call', params: [{ to: token, data }, 'latest'] });
+      if (r.error) throw new Error(`${chain}: ${r.error.message}`);
+      const amt = Number(BigInt(r.result)) / 1e6;
+      return amt > 0.01 ? { p: `Wallet ${chain}`, k: kurz(a), art: 'wallet', wert: amt, frei: amt, note: 'USDC' } : null;
+    }));
+    return out.filter(Boolean);
+  }
+
+  const ART = { margin: 0, isoliert: 1, vault: 2, wallet: 3 };
+  function zeigePruefung(rows, fehler, warn) {
+    rows.sort((x, y) => ART[x.art] - ART[y.art] || x.p.localeCompare(y.p) || y.wert - x.wert);
+    const tb = $('f-body'); tb.replaceChildren();
+    for (const r of rows) {
+      const pc = r.wert > 0 ? r.frei / r.wert : null, tr = el('tr');
+      const flag = r.art === 'margin' && pc !== null && pc >= warn ? ' · viel frei' : r.art === 'wallet' ? ' · liegt brach' : '';
+      tr.append(el('td', '', r.p), el('td', '', r.k), el('td', '', ''), el('td', 'num', usd.format(r.wert)), el('td', 'num', usd.format(r.frei)),
+        el('td', 'num' + (flag ? ' warn' : ''), pc === null ? '—' : pctF.format(pc * 100) + ' %'), el('td', 'note', r.note + flag));
+      tr.children[2].append(el('span', 'typ', r.art)); tb.append(tr);
+    }
+    const sw = rows.reduce((s, r) => s + r.wert, 0), sf = rows.reduce((s, r) => s + r.frei, 0);
+    const proArt = Object.keys(ART).map((k) => [k, rows.filter((r) => r.art === k).reduce((s, r) => s + r.wert, 0)]).filter(([, v]) => v);
+    const tr = el('tr', 'sum'), l = el('td', '', 'Summe'); l.colSpan = 3;
+    tr.append(l, el('td', 'num', usd.format(sw)), el('td', 'num', usd.format(sf)), el('td', 'num', sw ? pctF.format((sf / sw) * 100) + ' %' : '—'),
+      el('td', 'note', proArt.map(([k, v]) => `${k} ${usd.format(v)}`).join(' · ')));
+    tb.append(tr);
+    $('f-wrap').hidden = !rows.length;
+    $('f-err').hidden = !fehler.length; $('f-err').textContent = fehler.length ? 'Nicht abrufbar: ' + fehler.join(' · ') : '';
+  }
+
+  function adressenVorschlag() {
+    const s = load(); const set = new Set((s ? s.konten : []).map((k) => apiOf(k)).filter(Boolean).map((x) => x.addr));
+    return [...set].join('\n');
+  }
+  $('f-addr').value = localStorage.getItem(PKEY) ?? adressenVorschlag();
+
+  $('f-go').addEventListener('click', async () => {
+    const liste = [...new Set($('f-addr').value.split(/[\s,;]+/).map((x) => x.trim()).filter(Boolean))];
+    const evm = liste.filter(okAddr), sol = liste.filter((x) => !okAddr(x) && okSol(x)), falsch = liste.filter((x) => !okAddr(x) && !okSol(x));
+    if (falsch.length) return msg('f-msg', `Keine gültige Adresse: ${falsch.map((x) => x.slice(0, 12)).join(', ')}`);
+    if (!liste.length) return msg('f-msg', 'Bitte mindestens eine Adresse eintragen.');
+    try { localStorage.setItem(PKEY, liste.join('\n')); } catch {}
+    const jobs = [];
+    for (const a of evm) jobs.push([`Hyperliquid ${kurz(a)}`, pHyperliquid, a], [`Lighter ${kurz(a)}`, pLighter, a], [`Nado ${kurz(a)}`, pNado, a], [`Wallet ${kurz(a)}`, pEvmUsdc, a]);
+    for (const a of sol) jobs.push([`Jupiter ${kurz(a)}`, pJupiter, a], [`Solana ${kurz(a)}`, pSolUsdc, a]);
+    $('f-go').disabled = true; msg('f-msg', `Frage ${jobs.length} Quellen ab …`, true);
+    const res = await Promise.allSettled(jobs.map(([, fn, a]) => fn(a)));
+    const rows = [], fehler = [];
+    res.forEach((r, i) => { if (r.status === 'fulfilled') rows.push(...r.value); else fehler.push(`${jobs[i][0]} (${r.reason && r.reason.message || r.reason})`); });
+    const warn = (num($('f-warn').value) ?? 50) / 100;
+    zeigePruefung(rows.filter((r) => r.wert >= 1), fehler, warn); // leere Konten und Staub ausblenden
+    $('f-go').disabled = false;
+    msg('f-msg', `${rows.filter((r) => r.wert >= 1).length} Konten mit Guthaben${fehler.length ? ` · ${fehler.length} Quellen nicht abrufbar` : ''} · Stand ${new Date().toLocaleTimeString('de-DE')}`, !fehler.length);
   });
 
   fillHl(); render();

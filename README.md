@@ -14,6 +14,7 @@ Eigenständiger P/L-Tracker für DeFi-Konten (Wallets und DEX-Konten wie Hyperli
   - P/L je Konto = Stand − netto zugeflossen
   - P/L in EUR über die EUR-Beträge der Einzahlungen und einen aktuellen Kurs
   - **Buch vs. realisiert**: Buch = Perp-uPnL + (Spot-Wert − Einstand) der gehaltenen Positionen; als Spot fortgeführte Bot-Positionen zählen gegen den ursprünglichen Bot-Einstand. Realisiert = P/L − Buch.
+- **Freies Kapital prüfen** (Bestände-Seite): zeigt je Konto Kontowert und freien Betrag (Hyperliquid inkl. Spot-USDC und Vaults, Lighter, Robinhood Lighter, Nado, Jupiter Perps, USDC in Wallets auf Ethereum/Arbitrum/Base/Solana). Nur Anzeige, ändert keine Daten. Extended fehlt (die API erlaubt keine Browser-Abfragen).
 - **Speicherung**: nur lokal im Browser (localStorage). Nichts wird an einen Server gesendet.
 - **Daten-Leiste** (oben auf jeder Seite, `daten.js`): Navigation P/L · Bestände · Bots, dazu
   - **Datei laden** – erkennt selbst, ob es eine Stichtag-Datei (wird ergänzt) oder eine komplette Sicherung (ersetzt alles, mit Rückfrage) ist; Datei kann auch einfach auf die Seite gezogen werden. Nach jedem Import: **Rückgängig**.
