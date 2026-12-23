@@ -4,7 +4,7 @@
 // - Vor jedem Import wird der bisherige Stand gemerkt → "Rückgängig".
 (() => {
   const KEY = 'web3u-pl-tracker-v2', SAVED = 'web3u-pl-tracker-letzte-sicherung', UNDO = 'web3u-pl-tracker-v2-vor-import', NOTE = 'web3u-pl-tracker-meldung';
-  const PAGES = [['index.html', 'P/L'], ['bestaende.html', 'Bestände'], ['bots.html', 'Bots']];
+  const PAGES = [['index.html', 'P/L'], ['bestaende.html', 'Bestände'], ['bots.html', 'Bots'], ['copy-trader.html', 'Copy Trader']];
   const r2 = (x) => Math.round(x * 100) / 100;
   const numOrNull = (s) => (s === '' || s === null || s === undefined || !isFinite(+s) ? null : r2(+s));
   const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
